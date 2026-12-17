@@ -1,0 +1,7 @@
+.godot/
+*.tmp
+*.apk
+*.exe
+*.pck
+*.keystore
+
