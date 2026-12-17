@@ -113,7 +113,7 @@ func street(area,variant):
 			b(BLUE,side*4.44,6.41,0,.057,.057,12)
 	if variant%2==0:
 		for i in range(-8,9):
-			var y=(5.55 if not roof else 6.1)+.014*i*i
+			var y=(8.4 if not roof else 8.9)+.014*i*i
 			b(BLUE,i*.53,y,5.54,.58,.037,.036,0,.054*i)
 			b([GOLD,RED,"00b995",MILK][(i+8)%4],i*.53,y-.29,5.54,.382,.382,.04,0,PI/4)
 	return end()

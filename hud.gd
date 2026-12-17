@@ -60,12 +60,13 @@ func home():
 			draw_line(Vector2(s*101,16+13*a),Vector2(s*(165-16*a),16+13*a),INK,11)
 			draw_line(Vector2(s*101,15+13*a),Vector2(s*(165-16*a),15+13*a),YELLOW,6)
 	draw_set_transform(shift,0,Vector2.ONE*k)
+	btn("homebase","Mohalla",177,22,155,46,LIME,18)
 	rect(167,646,206,42,INK,21)
 	txt("BEST   "+str(game.val("best")),270,673,20,PAPER)
 	btn("run","BHAAG!",79,702,382,83,YELLOW,43)
 	draw_colored_polygon(PackedVector2Array([Vector2(389,727),Vector2(389,760),Vector2(414,743)]),INK)
 	btn("story","STORY",34,811,147,65,PAPER,21)
-	btn("closet","OUTFITS",196,811,148,65,LIME,20)
+	btn("closet","RUNNERS",196,811,148,65,LIME,20)
 	btn("daily","DAILY",359,811,147,65,PAPER,21)
 	txt("SPACE to run    /    Swipe or use arrow keys" if not OS.has_feature("mobile") else "Swipe to dodge, jump and slide",270,925,17,PAPER,5,BIG)
 func panel(top,h,title):
@@ -75,29 +76,45 @@ func panel(top,h,title):
 func subpage():
 	if game.page!="closet":rect(-250,-550,1100,2100,Color("15214199"),0)
 	match game.page:
+		"homebase":
+			balance()
+			panel(126,663,"My mohalla")
+			txt("Decorate the streets on every run.",270,237,21,PAPER,0,SMALL)
+			for j in 3:
+				var owned=game.val("house"+str(j))
+				var t=game.HOUSES[j]+"    /    "+("Built" if owned else str(game.COSTS[j])+" coins")
+				btn("h"+str(j),t,51,280+j*92,438,68,LIME if owned else PAPER,19)
+			txt("Found on the high road",270,609,19,LIME)
+			txt(str(game.val("secrets"))+(" secret" if game.val("secrets")==1 else " secrets"),270,668,32)
+			txt("Take the teal ramp and stay on top.",270,732,20,PAPER,0,SMALL)
 		"story":
-			panel(71,728,"Story mode")
+			panel(71,750,"Story mode")
+			txt("Finish    /    Find a secret    /    No hits",270,800,20,PAPER,0,SMALL)
 			for j in 10:
 				var t=155+j*61
 				var unlocked=j<=game.val("story")
 				var label="%02d    "%(j+1)+game.STORIES[j]
-				if unlocked:btn("l"+str(j),label,51,t,438,49,LIME if game.val("story")==j else NAVY,18)
+				if unlocked:
+					var bits=game.val("stars"+str(j))
+					var marks=(bits&1)+((bits>>1)&1)+((bits>>2)&1)
+					btn("l"+str(j),label+"    "+str(marks)+"/3",51,t,438,49,LIME if game.val("story")==j else NAVY,17)
 				else:txt(label+"   /   LOCKED",270,t+32,16,Color("a4b4ce"))
 		"closet":
 			balance()
-			panel(490,319,"Outfits")
-			for j in 3:
+			panel(429,389,"Runners")
+			for j in game.costumes.size():
 				var tag="Wear" if j==0 or game.val("c"+str(j)) else str(j*100)+" coins"
+				if j==3:tag="Select" if game.val("secrets")>=3 else "3 secrets"
 				var current=j==game.val("suit")
-				btn("c"+str(j),game.costumes[j]+"    /    "+("On" if current else tag),54,577+j*73,432,55,LIME if current else PAPER,19)
+				btn("c"+str(j),game.costumes[j]+"    /    "+("On" if current else tag),54,512+j*73,432,55,LIME if current else PAPER,19)
 		"daily":
 			panel(116,670,"Daily kaands")
 			txt("Finish a run to bank coins and distance.",270,226,21,PAPER,0,SMALL)
 			for j in 3:
 				var v=game.val(["metres","cash","jumps"][j])
-				var goal=[500,80,20][j]
+				var goal=[500,80,6][j]
 				var y=283+j*120
-				txt(["Run","Coins","Jumps"][j]+"   "+str(mini(v,goal))+" / "+str(goal),166,y+32,18)
+				txt(["Run","Coins","Hurdles"][j]+"   "+str(mini(v,goal))+" / "+str(goal),166,y+32,18)
 				rect(65,y+53,206,11,NAVY,5)
 				rect(65,y+53,206*minf(1,float(v)/goal),11,LIME,5)
 				if game.val("claimed") & (1<<j):txt("Claimed",395,y+40,18,LIME)
@@ -109,29 +126,55 @@ func subpage():
 				txt(["First run","2K score","Story star"][j],111+j*159,716,16,LIME if earned else Color("8999c1"))
 		"help":
 			panel(87,724,"How to play")
-			var lines=["Swipe to play" if OS.has_feature("mobile") else "Swipe or use arrow keys / WASD","Left and right change lanes.","Jump red barriers. Slide under purple.","Dodge autos, carts and water tanks.","Follow the coins for a clear path.","Two hits in 8 seconds? Pakde gaye!","M    Coin magnet        S    Shield","J    Jump higher        2X    Score","N    Nani's help        >>    Boost","Pause at the top right." if OS.has_feature("mobile") else "P pauses. Space jumps or retries."]
-			for j in lines.size():txt(lines[j],270,213+j*55,22,LIME if j==0 or j in [6,7,8] else PAPER,0,SMALL)
+			var lines=["Swipe to play" if OS.has_feature("mobile") else "Swipe or use arrow keys / WASD","Left and right change lanes.","Jump red barriers. Slide under purple.","Dodge autos, carts and water tanks.","Gold arcs show jumps. Low coins mean duck.","Two hits in 8 seconds? Pakde gaye!","Teal ramp = high road and secret.","Clear 6 moves for Golgappa Fury.","Two clean moves shake Mummy off.","Pause at the top right." if OS.has_feature("mobile") else "P pauses. Space jumps or retries."]
+			for j in lines.size():txt(lines[j],270,213+j*55,20,LIME if j==0 or j in [6,7,8] else PAPER,0,SMALL)
 	btn("home","Back",115,847,310,64)
 func runner():
 	var g=game
-	rect(18,22,188,79,INK,19)
-	txt("%06d"%g.score,112,62,29)
-	txt(str(int(g.distance))+" M"+(" / "+str(g.target) if g.target else ""),112,87,15,LIME)
+	if g.impact_fx>0:
+		for x in [0,531]:rect(x,-250,9,1500,RED,0)
+	if g.has_power(9):
+		for side in [-1,1]:
+			for i in 7:
+				var y=fmod(300*i+g.timer*900,1170.)-90.
+				draw_line(Vector2(270+side*232,y),Vector2(270+side*270,y+66),Color("ffda66a1"),4)
+	rect(18,22,183,77,INK,19)
+	txt("%06d"%g.score,110,61,27)
+	txt(str(int(g.distance))+" M"+(" / "+str(g.target) if g.target else ""),110,86,15,LIME)
 	rect(319,22,121,55,INK,24)
-	draw_circle(Vector2(344,49),14,YELLOW)
-	txt(g.coins,392,57,21)
+	draw_circle(Vector2(344,49),14+g.coin_pop*25,YELLOW)
+	txt(g.coins,392,57,20)
 	btn("pause","II",457,22,61,54,PAPER,24)
-	if g.zone_timer>0:
-		txt(g.AREAS[g.area],270,175,26,YELLOW,8)
+	if g.target:
+		rect(22,107,494,8,INK,4)
+		rect(22,107,494*minf(1,g.distance/g.target),8,LIME,4)
+	if g.zone_timer>0:txt(g.AREAS[g.area],270,155,23,YELLOW,7)
+	if g.reward_time>0:txt(g.reward_text,270,322-g.reward_time*20,23,LIME,6)
+	if g.chase_hint!="":
+		var timed=g.chase_hint in ["JUMP","SLIDE"]
+		var prompt=g.chase_hint
+		if timed:prompt+=(" NOW" if g.lead_time<=.61 else " SOON")
+		rect(125,711,290,57,INK,20)
+		txt(prompt,270,747,23,LIME if timed and g.lead_time<=.61 else g.cue_color)
+		rect(145,754,250*clampf(g.lead_time/1.74,0,1),5,g.cue_color,2)
 	if g.danger>0:
-		rect(138,813,264,52,INK)
-		txt("Mummy is close!",270,839,18,Color("ff8064"))
-		rect(155,849,230*g.danger/8,7,RED,3)
-	if g.power>0:
-		rect(96,876,348,55,INK)
-		txt(g.effect+"    "+str(ceili(g.power))+"s",270,912,21,LIME)
-	elif g.distance<37 and g.danger<=0:
-		txt("Swipe or use arrows" if not OS.has_feature("mobile") else "Swipe to move",270,908,20,PAPER,6)
+		rect(130,785,280,52,INK)
+		txt("Mummy close!   "+str(g.bailout)+"/2",270,811,18,Color("ff8977"))
+		rect(150,820,240*g.danger/8,7,RED,3)
+	elif g.chain>=2:txt("Combo  x"+str(g.chain),270,816,23,LIME,6)
+	if g.ride or g.powers.size():
+		var tags=[]
+		if g.ride:tags.append(("AUTO" if g.ride==12 else "KITE")+" "+str(ceili(g.ride_left))+"m")
+		for i in g.powers:
+			tags.append(["Mag","Shield","PT","Fury","2x","Nani"][i-6]+" "+str(ceili(g.powers[i]))+"s")
+		var words="   ".join(tags)
+		rect(19,847,502,43,INK)
+		txt(words,270,875,mini(17,int(650./maxi(1,words.length()))),PAPER)
+	elif g.distance<19:txt("Swipe or use arrows" if not OS.has_feature("mobile") else "Swipe to move",270,875,18,PAPER,6)
+	rect(49,902,442,42,INK,20)
+	txt("Golgappa",142,930,17,YELLOW)
+	for j in 6:
+		draw_circle(Vector2(249+j*40,923),11,Color("ff7438") if j<g.spices else NAVY)
 func overlay():
 	var g=game
 	rect(-300,-500,1200,2000,Color("10193288"),0)
@@ -146,11 +189,12 @@ func overlay():
 				return
 			rect(73,278,394,341,INK,25)
 			rect(73,270,394,341,PAPER,22)
-			txt("Report card",270,333,33,INK)
-			txt("CHINTU    /    MATHS",270,381,18,INK)
-			txt("3 / 100",270,480,75,RED)
+			var incident=g.INTRO_LINES[g.intro_id]
+			txt(incident[0],270,333,29,INK)
+			txt(incident[1],270,381,18,INK)
+			txt(incident[2],270,480,62,RED)
 			draw_line(Vector2(126,508),Vector2(410,500),RED,6)
-			txt("CHINTUUU!",270,573,32,INK)
+			txt(incident[3],270,573,32,INK)
 			txt("Tap to skip",270,703,20,PAPER,5)
 		"pause":
 			panel(266,416,"Paused")
@@ -160,10 +204,15 @@ func overlay():
 		_:
 			var win=g.mode=="won"
 			panel(203,553,"Level clear!" if win else "Pakde gaye!")
-			txt("NEW BEST!" if g.record else ("+25 bonus coins" if win else "Ho gayi exercise?"),270,320,24,LIME)
-			txt(g.score,270,422,74)
+			if win:
+				var marks=(g.goal_bits&1)+((g.goal_bits>>1)&1)+((g.goal_bits>>2)&1)
+				txt(str(marks)+"/3   Finish   /   Secret   /   No hit",270,727,15,LIME)
+			else:txt("Best distance   "+str(g.val("farthest"))+" m" if g.stage<0 else g.STORIES[g.stage],270,728,17,LIME)
+			txt(("Nani opened the gate!" if g.stage==9 else "+25 bonus coins") if win else g.failed_line,270,320,20,LIME)
+			txt(g.score,270,399,61)
+			txt("Sharma Jr. unlocked!" if g.unlocked else ("New best!" if g.record else "Top combo  x"+str(g.peak)+"    /    Secrets  "+str(g.discoveries)),270,438,16,LIME)
 			txt(str(int(g.distance))+" m    /    "+str(g.coins)+" coins",270,478,24,YELLOW)
-			if win and g.stage==9:btn("home","Story complete",72,524,396,73)
+			if win and g.stage==9:btn("storylist","Story complete",72,524,396,73)
 			else:btn("next" if win else "again","Next level" if win else "Bhaag again",72,524,396,73,YELLOW,29)
 			btn("home","Home",72,620,396,69,NAVY)
 func _draw():
@@ -175,9 +224,9 @@ func _draw():
 	if game.mode=="menu":
 		if game.page=="menu":home()
 		else:subpage()
-	elif game.mode=="caught" and game.caught_time>0:txt("Ruk ja, beta!",270,238,35,YELLOW,8)
+	elif game.mode=="caught" and game.caught_time>0:txt(game.failed_line,270,238,24,YELLOW,8)
 	elif game.mode=="run":runner()
 	else:overlay()
 	if game.notice>0:
-		rect(47,209,446,57,INK,26)
-		txt(game.toast,270,247,22,YELLOW)
+		rect(47,183,446,57,INK,26)
+		txt(game.toast,270,221,20,YELLOW)
