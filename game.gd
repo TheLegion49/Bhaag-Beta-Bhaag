@@ -18,6 +18,7 @@ var data=ConfigFile.new()
 var mode="menu"
 var page="menu"
 var art=Art.new()
+const KIT=preload("res://kit.res")
 var tiles=[]
 var props=[]
 var blocks=[]
@@ -27,8 +28,10 @@ var kids=[]
 var mom
 var kid
 var camera=Camera3D.new()
+var sun=DirectionalLight3D.new()
 var ui
 var events=[]
+var spare_coins=[]
 
 const Route=preload("res://route.gd")
 const Playfield=preload("res://playfield.gd")
@@ -172,9 +175,8 @@ func _ready():
 	refresh_day()
 	rng.randomize()
 	world()
-	for a in 10:
-		for n in 3:tiles.append(art.street(a,n))
-	for n in 12:props.append(art.prop(n))
+	tiles=KIT.get_meta("roads")
+	props=KIT.get_meta("props")
 	for n in 11:
 		var block=MeshInstance3D.new()
 		add_child(block)
@@ -186,23 +188,23 @@ func _ready():
 		var child=load(override).instantiate() if custom_actor else Kid.instantiate()
 		add_child(child)
 		kids.append(child)
-		if outfit and not custom_actor:
-			for part in child.get_children():
-				if not part is MeshInstance3D:continue
-				for i in part.mesh.get_surface_count():
-					var material=part.mesh.surface_get_material(i)
-					if material and material.resource_name in ["fff3d6","24304c","00aacc","ff5224"]:
-						var custom=material.duplicate()
-						var colors=[["299cf2","18306b","f5a927","fe4643"],["ffc220","193d38","e53962","7f1848"],["95f5c7","463194","b84385","ffe979"]]
-						custom.albedo_color=Color(colors[outfit-1][["fff3d6","24304c","00aacc","ff5224"].find(material.resource_name)])
-						part.set_surface_override_material(i,custom)
-	mom=load("res://overrides/mummy.tscn").instantiate() if ResourceLoader.exists("res://overrides/mummy.tscn") else Mom.instantiate()
+		if not custom_actor:apply_kit(child,outfit)
+	if ResourceLoader.exists("res://overrides/mummy.tscn"):
+		mom=load("res://overrides/mummy.tscn").instantiate()
+	else:
+		mom=Mom.instantiate()
+		apply_kit(mom,4)
 	add_child(mom)
 	for actor in kids+[mom]:
 		actor.set_meta("parts",{})
 		for part in actor.get_children():actor.get_meta("parts")[part.name]=part
 	add_child(field)
 	field.setup(self)
+	if not field.replacements.has("coin"):
+		for i in 72:
+			var coin=field.model(self,props[5])
+			coin.visible=false
+			spare_coins.append(coin)
 	add_child(street)
 	street.setup(self)
 	ui=Hud.new()
@@ -211,8 +213,20 @@ func _ready():
 	add_child(layer)
 	layer.add_child(ui)
 	ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	confetti(0.)
 	audio_setup()
 	menu()
+func apply_kit(actor,index):
+	var parts=KIT.get_meta("actors")[index]
+	for part in actor.get_children():
+		if parts.has(part.name):part.mesh=parts[part.name]
+
+# The cover and map are opaque. Keep the live 3D view for the wardrobe.
+func sync_world():
+	var covered=mode=="menu" and page!="closet"
+	camera.cull_mask=0 if covered else 0xfffff
+	sun.visible=not covered
+
 func world():
 	add_child(camera)
 	camera.current=true
@@ -237,7 +251,6 @@ func world():
 	env.fog_density=.0028
 	env.fog_sky_affect=.06
 	camera.environment=env
-	var sun=DirectionalLight3D.new()
 	sun.rotation_degrees=Vector3(-52,-21,0)
 	sun.light_energy=.63
 	sun.light_color=Color("fff0d8")
@@ -335,14 +348,14 @@ func clear():
 	cancel_input()
 	for item in objects:recycle(item)
 	objects.clear()
-	for e in events:e.queue_free()
-	events.clear()
+	for e in events:e.visible=false
 func menu():
 	clear()
 	mode="menu";page="menu";area=0;notice=0.;festival=0.
 	choose()
 	reset_blocks()
 	pose_menu()
+	sync_world()
 func pose_menu():
 	camera.rotation.y=0.
 	camera.position=Vector3(0,1.68,4.46)
@@ -391,6 +404,7 @@ func start(id=-1,skip=false):
 	fill()
 	street.place(self)
 	update_objects(0.,0.)
+	sync_world()
 	pose_run(0.)
 func fill():
 	while route.cursor<distance+105. and (not target or route.cursor<target-6.):
@@ -404,6 +418,8 @@ func fill():
 			if flow=="inside":
 				item.branch=row.branch if row.branch else row.lane
 				item.entry=row.z if row.kind==Route.SHOP else row.z-24*(row.beat-3)
+				var a=item.z-item.entry
+				item.offset=item.branch*8.35*smoothstep(0.,17.,a)*(1.-smoothstep(55.,72.,a))
 			if entry[0]==5:
 				var path=Vector2i(entry[1],1 if flow=="inside" else 0)
 				if not trails.has(path):trails[path]=[]
@@ -418,6 +434,19 @@ func fill():
 	while track.size() and track[0].z<distance-100:track.pop_front()
 
 func spawn(id,l,z,h,flow=""):
+	var obj
+	if id==5 and not field.replacements.has("coin"):
+		obj=spare_coins.pop_back() if not spare_coins.is_empty() else field.model(self,props[5])
+		obj.position=street.at(z,l*STEP,h)
+		obj.rotation=Vector3.ZERO
+		obj.visible=true
+	else:obj=borrow(id,l,z,h,flow)
+	var item={"obj":obj,"id":id,"hit":false,"z":z,"l":l,"h":h,"flow":flow,"branch":0,"entry":0.,"offset":0.,"x":l*STEP,"y":h,"curve":street.bend(z),"elevation":street.height(z)}
+	if flow=="cross":item.dir=1 if int(z/24)%2 else -1
+	objects.append(item)
+	return item
+
+func borrow(id,l,z,h,flow):
 	var obj
 	if pool.is_empty():
 		obj=MeshInstance3D.new()
@@ -451,13 +480,12 @@ func spawn(id,l,z,h,flow=""):
 		sign.position=Vector3(0,2.92,0)
 		sign.modulate=Color("ffcf35")
 		sign.pixel_size=.017
-	var item={"obj":obj,"id":id,"hit":false,"z":z,"l":l,"h":h,"flow":flow,"branch":0,"entry":0.,"x":l*STEP,"y":h}
-	if flow=="cross":item.dir=1 if int(z/24)%2 else -1
-	objects.append(item)
-	return item
+	return obj
+
 func recycle(item):
 	item.obj.visible=false
-	pool.append(item.obj)
+	if item.id==5 and not field.replacements.has("coin"):spare_coins.append(item.obj)
+	else:pool.append(item.obj)
 func move(dir,buffered=false):
 	if mode!="run":return
 	if dir<2:
@@ -580,11 +608,15 @@ func protected():
 func protection_time():
 	return maxf(ride_left/speed,maxf(powers.get(9,0.),powers.get(11,0.)))
 func update_objects(ds,dt):
+	var magnet=has_power(6)
 	for i in range(objects.size()-1,-1,-1):
 		var item=objects[i]
 		var o=item.obj
 		var id=item.id
 		var delta=item.z-distance
+		if delta>=95.:
+			o.visible=false
+			continue
 		var flow=item.flow
 		var along=item.z
 		var x=item.x
@@ -596,8 +628,7 @@ func update_objects(ds,dt):
 			y=.45
 			o.rotation.x=timer*6.
 		if flow=="inside":
-			var a=item.z-item.entry
-			x+=item.branch*8.35*smoothstep(0.,17.,a)*(1.-smoothstep(55.,72.,a))
+			x+=item.offset
 		elif is_vehicle:
 			# Anchor motion to the scheduled encounter. This keeps warning
 			# windows stable when the player boosts or stumbles.
@@ -621,7 +652,7 @@ func update_objects(ds,dt):
 		# Test the full forward step, including rolling or moving obstacles.
 		var previous_z=item.get("last_z",z-ds) if ds>0 else z
 		item.last_z=z
-		var pull=id==5 and has_power(6)
+		var pull=id==5 and magnet
 		var in_shop=street.branch!=0 and item.z>street.entrance and item.z<street.entrance+72
 		var same_path=in_shop==(flow=="inside")
 		if pull and same_path and z> -7.:
@@ -630,17 +661,15 @@ func update_objects(ds,dt):
 			x=item.x+street.focus
 			y=item.y
 		if id==Route.MARK:x=3.66
-		o.position=street.at(along,x,y)
-		o.visible=delta<95 and (flow!="cross" or absf(x)<14.) and (id!=Route.SIGN or delta>2.)
+		var pos=street.at(along,x,y) if is_vehicle or flow=="roll" else Vector3(item.curve-street.x0-delta*street.slope+x-street.focus,item.elevation-street.y0+y,z)
+		o.position=pos
+		o.visible=(flow!="cross" or absf(x)<14.) and (id!=Route.SIGN or delta>2.)
 		if flow=="merge":o.get_child(0).visible=delta>6. and delta<34.
-		if not same_path:continue
-		var dx=absf(x-street.focus-kid.position.x)
 		if id in [Route.SIGN,Route.MARK]:continue
-		if id in [5,6,7,8,9,10,11,12,13,15]:
-			if id==5:o.rotation.y=sin(timer*4+z*.22)*1.18
-			if z>=-.82 and previous_z<=.82 and dx<1.02 and (absf(kid.position.y+.87-y)<1.4 or pull or (ride==Route.AUTO and id==5)):
+		if id>=5 and (id<=13 or id==15):
+			if same_path and z>=-.82 and previous_z<=.82 and absf(x-street.focus-kid.position.x)<1.02 and (absf(kid.position.y+.87-y)<1.4 or pull or (ride==Route.AUTO and id==5)):
 				pickup(id)
-				if id!=5 or int(coins)%2==0:field.burst(o.position,true)
+				if id!=5 or int(coins)%2==0:field.burst(pos,true)
 				if item.has("trail"):
 					item.trail.left-=1
 					if item.trail.left==0:
@@ -648,7 +677,10 @@ func update_objects(ds,dt):
 						var bonus=award(35)
 						if reward_time<=0:reward("Full trail  +"+str(bonus))
 				recycle(item);objects.remove_at(i)
+			elif id==5 and same_path:o.rotation.y=sin(timer*4+z*.22)*1.18
 			continue
+		if not same_path or z< -3.:continue
+		var dx=absf(x-street.focus-kid.position.x)
 		var radius=1.19
 		if id in [Route.BIKE,Route.CYCLE,Route.SCOOTER]:radius=.87
 		if flow=="cross":radius=1.42
@@ -681,7 +713,7 @@ func update_objects(ds,dt):
 		elif Route.overhead(id) and slide>0.:trick("Slide")
 		else:
 			crash(id)
-			if mode!="run":return
+			if mode!="run":break
 
 func instruction(row):
 	if row.inside!="" and street.branch:return row.inside
@@ -850,6 +882,8 @@ func run_tick(dt):
 	kid.position.y=floor_y+sin(PI*jump/.78)*(2.62 if has_power(8) else 1.91)
 	if distance>=nextfest:
 		festival=4.5
+		if nextfest==172.:
+			for i in events.size():events[i].position.z=-19.*i
 		nextfest+=336.
 		party=(rng.randi_range(0,2) if stage<0 else stage%3) if nextfest>508 else 0
 		if party==0:
@@ -898,7 +932,8 @@ func _physics_process(dt):
 	daily_check-=dt
 	if daily_check<=0 and mode=="menu":refresh_day()
 	match mode:
-		"menu":pose_menu()
+		"menu":
+			if page=="closet":pose_menu()
 		"intro":
 			intro-=dt
 			if intro<=0:mode="run"
@@ -943,7 +978,9 @@ func _notification(what):
 			mode="pause"
 			for player in voices:player.stop()
 			if field:field.voice.stop()
-	if what in [NOTIFICATION_APPLICATION_FOCUS_IN,NOTIFICATION_APPLICATION_RESUMED]:daily_check=0.
+	if what in [NOTIFICATION_APPLICATION_FOCUS_IN,NOTIFICATION_APPLICATION_RESUMED]:
+		daily_check=0.
+		if ui:ui.measured_size=Vector2i.ZERO
 func _input(e):
 	if e is InputEventKey and e.pressed and not e.echo:
 		cancel_input()

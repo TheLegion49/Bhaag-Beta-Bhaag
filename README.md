@@ -1,4 +1,4 @@
-# Bhaag Beta Bhaag 0.4.1
+# Bhaag Beta Bhaag 0.4.2
 
 Double-click Bhaag Beta Bhaag.exe on Windows. No separate engine installation is required to play. The APK is a developer-signed Android test build for ARM phones. There are no purchases, online accounts, ads or network services. Keep a copy of your old save before testing if you want to roll back. Each device keeps its own local profile.
 
@@ -44,8 +44,10 @@ Open project.godot in Godot 4.8 standard, allow imports to complete and press F5
 - playfield.gd manages replacement scenes and transient effects. art.gd supplies the placeholder street and obstacle meshes. hud.gd draws screens and touch targets.
 - The Windows save is at %APPDATA%/Godot/app_userdata/Bhaag Beta Bhaag/colony.cfg. Saves are device-local. Earlier profiles still load. A checksum now detects incomplete writes. The game tries a staged file and then colony.cfg.bak if the primary save fails to load. A backup can be one save behind.
 - For a fresh checkout run godot --headless --import then godot --headless --script res://test_runner.gd -- --demo. This writes a separate test profile. The route pilot reads the planned rows and checks physical reachability. It does not measure human reaction time or phone performance.
-- Install Godot 4.8 export templates and create ../v0.4.1 relative to the project directory. The Windows preset embeds its data. The Android debug preset uses JDK 17 and the Android SDK. Private keys are excluded. Different signing keys may require uninstalling the old APK, which can remove local progress.
+- Install Godot 4.8 export templates and create ../v0.4.2 relative to the project directory. The Windows preset embeds its data. The Android debug preset uses JDK 17 and the Android SDK. Private keys are excluded. Different signing keys may require uninstalling the old APK, which can remove local progress.
 - Append --slow after --demo to repeat the chase pilot at 15 and 20 simulation steps per second. Use test_regressions.gd in place of test_runner.gd to check input, collision, reward and save boundaries, or test_routes.gd to validate 1,000 generated routes.
 - Run godot --script res://test_ui.gd -- --demo to check rendered UI actions with a separate test profile. This needs a display and a graphics device.
 - The illustrated cover, icon atlas and story map are original generated UI artwork in ui/. The 3D runner, vehicles, streets and wardrobe previews still use the playable prototype models.
+- kit.res contains the full-detail baseline roads, props, interiors and animated body parts. It ships with the source. If you edit art.gd or replace the original GLBs, import the project first, then run godot --script res://bake.gd with a rendering device to rebuild it. Normal scene overrides need no bake.
+- Run godot --resolution 432x768 --disable-vsync --script res://benchmark.gd -- --demo to measure a fixed chase with one simulation tick per rendered frame. Append --stress to run three simulation ticks per frame over the same distance. Timings depend on hardware and background activity.
 - Notices.txt contains engine and third-party notices. Bungee and Nunito include their SIL Open Font License files.

@@ -42,6 +42,7 @@ func test():
 	ui.settled=true
 	g.put("bank",400)
 	await redraw()
+	check(g.camera.cull_mask==0 and not g.sun.visible,"opaque home hides 3D")
 	await tap("help")
 	await tap("hints")
 	check(g.val("hints")==1,"hint preference")
@@ -71,6 +72,7 @@ func test():
 	check(g.page=="story","return from level 10")
 	await tap("home")
 	await tap("closet")
+	check(g.camera.cull_mask!=0 and g.sun.visible and g.sun.shadow_enabled,"lit wardrobe preview")
 	for dir in [-1,1]:
 		var begin=ui.origin+Vector2(270,256)*ui.k
 		ui.press(begin)
@@ -113,6 +115,8 @@ func test():
 	await tap("home")
 	await tap("run")
 	check(g.stage==-1 and g.mode=="intro","endless start")
+	check(g.camera.cull_mask!=0 and g.sun.visible and g.sun.shadow_enabled,"full world restored")
+	check(root.msaa_3d==Viewport.MSAA_2X and is_equal_approx(root.scaling_3d_scale,1.0),"native 3D and original MSAA")
 	g.back()
 	g.finish(false)
 	g.caught_time=0.

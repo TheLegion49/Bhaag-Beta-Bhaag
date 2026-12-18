@@ -32,13 +32,6 @@ func setup(g):
 		if ResourceLoader.exists(path):replacements[key]=load(path)
 	add_child(voice)
 	var a=g.art
-	for id in range(12,NAMES.size()):
-		if id==12:g.props.append(g.props[9])
-		elif id==13:g.props.append(g.props[6])
-		elif id==15:g.props.append(g.props[10])
-		elif id in [17,36]:g.props.append(null)
-		elif id==28:g.props.append(a.extra(id))
-		else:g.props.append(a.extra(id))
 	auto=instance("auto_ride",g.props[2])
 	if auto is MeshInstance3D:auto.rotation.y=PI
 	kite=instance("kite_ride",g.props[6])

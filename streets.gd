@@ -26,9 +26,10 @@ var transport=[]
 var pursuit=0
 const PICKUPS=[301.,660.,1067.]
 var island
+var sections=[]
 
 func setup(g):
-	for i in 6:interior.append(g.art.interior(i))
+	interior=g.KIT.get_meta("interiors")
 	var a=g.art
 	a.begin()
 	a.b("1d6e69",0,1.04,0,.44,.82,.34)
@@ -66,6 +67,7 @@ func setup(g):
 		node.visible=false
 		add_child(node)
 		segments.append(node)
+		sections.append(null)
 		overrides.append({})
 		var sign=g.field.label(node,"",Vector3(0,5.65,5.84),.015)
 		sign.modulate=Color("ffdb51")
@@ -106,12 +108,17 @@ func reset(seed_value=0):
 	road_phase=seed_value%23
 	junctions.clear()
 	shops.clear()
+	sections.fill(null)
 	ghost.clear()
 	for n in segments+residents+transport+critters+facades+trim:n.visible=false
 	for j in range(-12,1):ghost.append(Vector4(j,0,0,0))
 	frame(0.)
 
 func register(row):
+	# The leading street block can enter the pool before its encounter exists.
+	if row.junction or row.kind==R.SHOP:
+		var n=posmod(int(row.z/12),sections.size())
+		if sections[n] and sections[n].s==row.z:sections[n]=null
 	if row.junction:junctions[int(row.z)]=true
 	if row.kind==R.SHOP:shops[int(row.z)]=[row.lane,row.brand]
 	for cache in [junctions,shops]:
@@ -156,8 +163,50 @@ func advance(g):
 			focus=offset(d)
 		else:g.reward("Street route")
 
+# Static section contents only change when a pooled block wraps around.
+func prepare(g,n,s,circle):
+	var zone=g.route.zone_at(s)
+	var kind=zone
+	var local=posmod(s,672)
+	if local>=216 and local<=300:kind=6
+	if local>=480 and local<=528:kind=9
+	if junctions.has(s) or absf(s-circle)<=12:kind=7
+	var entry=floori((s-96.)/336.)*336+96
+	var segment=segments[n]
+	var shop=shops.has(entry) and s-entry<=72
+	var inside=shop and s-entry in [24,36,48]
+	segment.visible=inside
+	facades[n].visible=inside
+	trim[n].visible=shop and not inside
+	var side=1 if n%2==0 else -1
+	if shop:
+		kind=8
+		side=-shops[entry][0]
+	if inside:
+		var record=shops[entry]
+		var name_key="interior"+str(record[1])
+		var custom=g.field.replacements.has(name_key)
+		segment.mesh=null if custom else interior[record[1]]
+		if custom and not overrides[n].has(name_key):
+			var scene=g.field.replacements[name_key].instantiate()
+			segment.add_child(scene)
+			overrides[n][name_key]=scene
+		for key in overrides[n]:overrides[n][key].visible=key==name_key
+		signs[n].text=R.SHOPS[record[1]]
+	var w=.94 if kind==2 else (1.13 if kind in [1,5] else 1.)
+	g.field.home[n].visible=kind<5 and g.val("house"+str(n%3))>0
+	var a=Vector3(bend(s-6),height(s-6),6.)
+	var b=Vector3(bend(s+6),height(s+6),-6.)
+	var cow=(kind in [4,0] and n%4==1) or (kind==8 and s==entry+12)
+	var person=kind in [0,2,3,4,8]
+	var section={"s":s,"tile":kind*3+posmod(int(s/12),3),"mesh_id":-1,
+		"sign":kind==2 or (kind==0 and n%3==0),"inside":inside,"shop":shop,
+		"first":s-entry==24,"side":side,"width":w,"cow":cow,"person":person,
+		"center":(a+b)*.5,"along":(a-b)/12.}
+	sections[n]=section
+	return section
+
 func place(g):
-	# Each section shares its end points with the next section, even on bends.
 	var origin=floori(d/12.)*12-12
 	var circle=roundf((d-612.)/672.)*672.+612.
 	island.visible=absf(circle-d)<79
@@ -166,65 +215,37 @@ func place(g):
 		var s=origin+i*12
 		var n=posmod(int(s/12),g.blocks.size())
 		var block=g.blocks[n]
-		var zone=g.route.zone_at(s)
-		var kind=zone
-		var local=posmod(s,672)
-		if local>=216 and local<=300:kind=6
-		if local>=480 and local<=528:kind=9
-		if junctions.has(s):kind=7
-		if absf(s-circle)<=12:kind=7
-		var entry=floori((s-96.)/336.)*336+96
-		var segment=segments[n]
-		facades[n].visible=false
-		trim[n].visible=false
-		segment.visible=false
-		if shops.has(entry) and s-entry<=72:
-			kind=8
-			if s-entry in [24,36,48]:
-				var record=shops[entry]
-				segment.visible=true
-				var name_key="interior"+str(record[1])
-				if g.field.replacements.has(name_key):
-					segment.mesh=null
-					if not overrides[n].has(name_key):
-						var scene=g.field.replacements[name_key].instantiate()
-						segment.add_child(scene)
-						overrides[n][name_key]=scene
-					for key in overrides[n]:overrides[n][key].visible=key==name_key
-				else:
-					for old in overrides[n].values():old.visible=false
-					segment.mesh=interior[record[1]]
-				signs[n].visible=s-entry==24 and s-d>7.
-				signs[n].text=R.SHOPS[record[1]]
-				if not branch and s<d-6:segment.visible=false
-		var start=at(s-6)
-		var stop=at(s+6)
-		var center=(start+stop)*.5
-		var along=(start-stop)/12.
-		var w=1.
-		if kind==8:
-			var dir=shops[entry][0]
-			var extra=facades[n] if s-entry in [24,36,48] else trim[n]
-			extra.visible=true
-			extra.transform=Transform3D(Basis(Vector3.RIGHT,Vector3.UP,along),center+Vector3.RIGHT*(-dir*7.4))
-		if kind==2:w=.94
-		elif kind in [1,5]:w=1.13
+		var row=sections[n]
+		if not row or row.s!=s:row=prepare(g,n,s,circle)
+		var delta=s-d
+		var mesh_id=row.tile
+		if mesh_id!=row.mesh_id:
+			row.mesh_id=mesh_id
+			block.mesh=g.tiles[mesh_id]
+			block.get_child(0).visible=row.sign
+		var center=row.center-Vector3(x0+delta*slope+focus,y0,delta)
+		var along=row.along+Vector3.RIGHT*slope
+		var w=row.width
+		var side=row.side
 		block.transform=Transform3D(Basis(Vector3.RIGHT*w,Vector3.UP,along),center)
-		block.mesh=g.tiles[kind*3+posmod(int(s/12),3)]
-		block.get_child(0).visible=kind==2 or (kind==0 and n%3==0)
-		g.field.home[n].visible=kind<5 and g.val("house"+str(n%3))>0
-		if segment.visible:
-			segment.transform=Transform3D(Basis(Vector3.RIGHT,Vector3.UP,along),center+Vector3.RIGHT*shops[entry][0]*8.35)
+		if row.shop:
+			var extra=facades[n] if row.inside else trim[n]
+			var basis=Basis(Vector3.RIGHT,Vector3.UP,along)
+			extra.transform=Transform3D(basis,center+Vector3.RIGHT*side*7.4)
+			if row.inside:
+				var segment=segments[n]
+				segment.visible=branch!=0 or delta>=-6.
+				signs[n].visible=row.first and delta>7.
+				segment.transform=Transform3D(basis,center-Vector3.RIGHT*side*8.35)
 		var cow=critters[n]
-		cow.visible=(kind in [4,0] and n%4==1) or (kind==8 and s==entry+12)
+		cow.visible=row.cow
 		if cow.visible:
-			var edge=-shops[entry][0] if kind==8 else 1
+			var edge=side if row.shop else 1
 			cow.position=at(s,4.52*edge,.15)
 			cow.rotation=Vector3(0,-edge*.62,.036*sin(g.timer*2))
 		var person=residents[n]
-		person.visible=kind in [0,2,3,4,8] and s>d-4
+		person.visible=row.person and delta> -4
 		if person.visible:
-			var side=-shops[entry][0] if kind==8 else (1 if n%2==0 else -1)
 			person.position=at(s+1.8*sin(g.timer*.86+n),4.42*w*side,.14)
 			person.rotation.y=-side*(1.18+.26*sin(g.timer+n))
 

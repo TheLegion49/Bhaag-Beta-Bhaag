@@ -32,6 +32,9 @@ var origin=Vector2.ZERO
 var pad=0.
 var game
 var clock=0.
+var widths={}
+var safe_rect=Rect2i()
+var measured_size=Vector2i.ZERO
 var settled=false
 var elapsed=0.
 var state=""
@@ -57,8 +60,11 @@ func frame():
 	var inset=Vector2.ZERO
 	var available=size
 	if OS.has_feature("mobile"):
-		var safe=DisplayServer.get_display_safe_area()
-		var phys=DisplayServer.window_get_size()
+		var phys=get_window().size
+		if phys!=measured_size:
+			safe_rect=DisplayServer.get_display_safe_area()
+			measured_size=phys
+		var safe=safe_rect
 		if safe.has_area() and phys.x>0 and phys.y>0:
 			var ratio=size/Vector2(phys)
 			inset=Vector2(safe.position)*ratio
@@ -98,13 +104,23 @@ func box(x,y,w,h,c,r=14):
 		styles[key]=b
 	draw_style_box(styles[key],Rect2(x,y,w,h))
 
+func width_for(font,s,fs,body):
+	var index=-fs if body else fs
+	if not widths.has(index):widths[index]={}
+	var cache=widths[index]
+	if cache.has(s):return cache[s]
+	var px=font.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x
+	if cache.size()>=128:cache.clear()
+	cache[s]=px
+	return px
+
 func text_at(words,x,y,fs,color=WHITE,stroke=0,body=false,limit=490,align=0):
 	var font=face if body else DISPLAY
 	var s=str(words)
-	var width=font.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x
+	var width=width_for(font,s,fs,body)
 	if width>limit:
 		fs=maxi(11,floori(fs*limit/width))
-		width=font.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x
+		width=width_for(font,s,fs,body)
 	var base=Vector2(round(x-width*(align+1)*.5),round(y+fs*(.32 if body else .36)))
 	if stroke>0:draw_string_outline(font,base,s,HORIZONTAL_ALIGNMENT_LEFT,-1,fs,stroke,INK)
 	draw_string(font,base,s,HORIZONTAL_ALIGNMENT_LEFT,-1,fs,color)

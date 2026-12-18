@@ -56,7 +56,7 @@ func simulate(id,hz=60,interior=true):
 				if g.Route.vehicle(obj.id):
 					flows[obj.flow]=true
 					models[obj.id]=true
-		peak=maxi(peak,g.objects.size()+g.pool.size())
+		peak=maxi(peak,g.objects.size()+g.pool.size()+g.spare_coins.size())
 		if g.ride:rides[g.ride]=true
 		if g.street.branch and g.distance-g.street.entrance>30 and g.distance-g.street.entrance<46:
 			followed=absf(g.mom.position.x)<3.8 and absf(g.street.focus)>7.9

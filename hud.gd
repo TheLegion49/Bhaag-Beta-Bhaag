@@ -22,6 +22,7 @@ func tick(dt):
 	swatch_time=maxf(0.,swatch_time-dt)
 	if state!=context():
 		state=context()
+		game.sync_world()
 		taps.clear()
 		cancel_input()
 		elapsed=0.
