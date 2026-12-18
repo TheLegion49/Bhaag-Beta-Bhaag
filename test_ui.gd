@@ -82,6 +82,21 @@ func test():
 	var before=g.val("bank")
 	await tap("c1",true)
 	check(g.val("bank")==before,"drag to cancel")
+	var buy=ui.origin+ui.taps["c1"].get_center()*ui.k
+	for reason in ["cancel","focus","second finger","background"]:
+		var e=InputEventScreenTouch.new()
+		e.pressed=true;e.position=buy
+		g._input(e)
+		match reason:
+			"cancel":e.canceled=true
+			"focus":g._notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+			"second finger":e.index=1
+			"background":g._notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+		e.pressed=false
+		g._input(e)
+		check(g.val("bank")==before and g.val("suit")==0,"purchase interrupted by "+reason)
+		g.cancel_input()
+		await redraw()
 	await tap("c1")
 	check(g.val("bank")==before-100 and g.val("suit")==1,"purchase")
 	await tap("nextskin")

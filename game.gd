@@ -94,17 +94,69 @@ var caught_time=0.
 const STORY_LINES=["Mummy saw your maths marks.","Sir saw you at the momo stall.","Your seventh dabba is missing.","That six went through a window.","You forgot to buy dhaniya!","Mangoes rolling down the gully!","Cut through the market.","Catch the last kite before dark.","Mind the traffic at the chowk.","Nani is waiting at the gate!"]
 var costumes=["School day","Cricket club","Mango team","Sharma Jr."]
 var autoplay=false
+var daily_check=0.
+var cleared_jumps=0
+var profile_valid=false
+
 func val(key):
-	return int(data.get_value("p",key,0))
+	var value=data.get_value("p",key,0)
+	if typeof(value) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(float(value)):return 0
+	return maxi(0,int(value))
+
 func put(key,v):
 	data.set_value("p",key,v)
+
+const SAVE_HEADER="; BBB SHA256 "
+func load_profile():
+	data=ConfigFile.new()
+	profile_valid=false
+	for path in [profile,profile+".tmp",profile+".bak"]:
+		if not FileAccess.file_exists(path):continue
+		var cfg=ConfigFile.new()
+		var contents=FileAccess.get_file_as_string(path)
+		# Older ConfigFile saves have no header and still load normally.
+		if contents.begins_with(SAVE_HEADER):
+			var split=contents.find("\n")
+			if split<0 or contents.left(split)!=SAVE_HEADER+contents.substr(split+1).sha256_text():continue
+		if cfg.parse(contents)!=OK or not cfg.has_section("p"):continue
+		data=cfg
+		profile_valid=path==profile
+		break
+	if val("suit")>=costumes.size() or (val("suit")>0 and not val("c"+str(val("suit")))):
+		put("suit",0)
+	put("story",mini(10,val("story")))
+	for key in ["muted","hints"]:put(key,mini(1,val(key)))
+
+func write_profile():
+	# Keep a known-good generation even if the previous launch needed recovery.
+	var temp=profile+".tmp"
+	var body=data.encode_to_text()
+	var contents=SAVE_HEADER+body.sha256_text()+"\n"+body
+	var file=FileAccess.open(temp,FileAccess.WRITE)
+	if not file:return FileAccess.get_open_error()
+	file.store_string(contents)
+	file.close()
+	if FileAccess.get_file_as_string(temp)!=contents:return ERR_FILE_CANT_WRITE
+	var err=OK
+	if profile_valid and FileAccess.file_exists(profile):
+		err=DirAccess.rename_absolute(profile,profile+".bak")
+		if err!=OK:return err
+		profile_valid=false
+	err=DirAccess.rename_absolute(temp,profile)
+	if err==OK:profile_valid=true
+	return err
+
 func save():
-	var err=data.save(profile)
-	if err!=OK:push_warning(error_string(err))
+	var err=write_profile()
+	if err!=OK:
+		push_warning(error_string(err))
+		say("Could not save progress")
+
 func refresh_day():
-	var day=Time.get_date_string_from_system()
+	daily_check=30.
+	var day=Time.get_date_string_from_system(false)
 	if day!=data.get_value("p","day",""):
-		data.set_value("p","day",day)
+		put("day",day)
 		for k in ["metres","cash","jumps","claimed"]:put(k,0)
 func _ready():
 	if OS.has_feature("windows") and not DisplayServer.get_name()=="headless":
@@ -115,8 +167,8 @@ func _ready():
 	get_tree().auto_accept_quit=false
 	get_tree().quit_on_go_back=false
 	autoplay="--demo" in OS.get_cmdline_user_args()
-	if autoplay:profile="user://test.cfg"
-	else:data.load(profile)
+	if autoplay:profile="user://test-%s.cfg"%OS.get_process_id()
+	else:load_profile()
 	refresh_day()
 	rng.randomize()
 	world()
@@ -280,7 +332,7 @@ func clear():
 	field.update_home(self)
 	track.clear()
 	mom.visible=true
-	touch=false
+	cancel_input()
 	for item in objects:recycle(item)
 	objects.clear()
 	for e in events:e.queue_free()
@@ -317,6 +369,7 @@ func start(id=-1,skip=false):
 	powers.clear()
 	ride=0;ride_left=0.;floor_y=0.;stumble=0.;rain=0.;tutorial=val("runs")<3 or stage==0 or val("hints")>0
 	last_clear=-100.;last_miss=-100.;pending_move=-1;first_touch=0.;failed_id=0
+	cleared_jumps=0
 	chain=0;peak=0;impacts=0;spices=0;discoveries=0
 	bailout=0;smashes=0;air_buffer=0.;goal_bits=0;failed_line=""
 	coin_pop=0.;impact_fx=0.;chase_hint="";reward_time=0.;total_trails=0
@@ -344,8 +397,7 @@ func fill():
 		var row=route.next()
 		track.append(row)
 		street.register(row)
-		var group=[]
-		var inside=[]
+		var trails={}
 		for entry in row.objects:
 			var flow=entry[4] if entry.size()>4 else ""
 			var item=spawn(entry[0],entry[1],entry[2],entry[3],flow)
@@ -353,9 +405,10 @@ func fill():
 				item.branch=row.branch if row.branch else row.lane
 				item.entry=row.z if row.kind==Route.SHOP else row.z-24*(row.beat-3)
 			if entry[0]==5:
-				if flow=="inside":inside.append(item)
-				else:group.append(item)
-		for bunch in [group,inside]:
+				var path=Vector2i(entry[1],1 if flow=="inside" else 0)
+				if not trails.has(path):trails[path]=[]
+				trails[path].append(item)
+		for bunch in trails.values():
 			if bunch.size()>=4:
 				var trail={"left":bunch.size()}
 				for item in bunch:item.trail=trail
@@ -526,7 +579,7 @@ func protected():
 	return ride!=0 or has_power(9) or has_power(11)
 func protection_time():
 	return maxf(ride_left/speed,maxf(powers.get(9,0.),powers.get(11,0.)))
-func update_objects(_ds,dt):
+func update_objects(ds,dt):
 	for i in range(objects.size()-1,-1,-1):
 		var item=objects[i]
 		var o=item.obj
@@ -565,6 +618,9 @@ func update_objects(_ds,dt):
 		if distance-along>10 or (flow=="cross" and delta< -19):
 			recycle(item);objects.remove_at(i);continue
 		var z=distance-along
+		# Test the full forward step, including rolling or moving obstacles.
+		var previous_z=item.get("last_z",z-ds) if ds>0 else z
+		item.last_z=z
 		var pull=id==5 and has_power(6)
 		var in_shop=street.branch!=0 and item.z>street.entrance and item.z<street.entrance+72
 		var same_path=in_shop==(flow=="inside")
@@ -582,7 +638,7 @@ func update_objects(_ds,dt):
 		if id in [Route.SIGN,Route.MARK]:continue
 		if id in [5,6,7,8,9,10,11,12,13,15]:
 			if id==5:o.rotation.y=sin(timer*4+z*.22)*1.18
-			if absf(z)<.82 and dx<1.02 and (absf(kid.position.y+.87-y)<1.4 or pull or (ride==Route.AUTO and id==5)):
+			if z>=-.82 and previous_z<=.82 and dx<1.02 and (absf(kid.position.y+.87-y)<1.4 or pull or (ride==Route.AUTO and id==5)):
 				pickup(id)
 				if id!=5 or int(coins)%2==0:field.burst(o.position,true)
 				if item.has("trail"):
@@ -597,7 +653,7 @@ func update_objects(_ds,dt):
 		if id in [Route.BIKE,Route.CYCLE,Route.SCOOTER]:radius=.87
 		if flow=="cross":radius=1.42
 		var depth=.72 if flow=="cross" else Route.depth(id)
-		if item.hit or z< -depth or z>depth or dx>=radius or absf(item.z-last_clear)<.05:continue
+		if item.hit or z< -depth or previous_z>depth or dx>=radius or absf(item.z-last_clear)<.05:continue
 		item.hit=true
 		last_clear=item.z
 		if ride==Route.KITE:continue
@@ -620,7 +676,7 @@ func update_objects(_ds,dt):
 				o.visible=false
 				recycle(item);objects.remove_at(i)
 		elif Route.low(id) and kid.position.y>.72:
-			put("jumps",val("jumps")+1)
+			cleared_jumps+=1
 			trick("Jump")
 		elif Route.overhead(id) and slide>0.:trick("Slide")
 		else:
@@ -663,11 +719,14 @@ func update_chase():
 			if not chase_hint.is_empty():lead_time=d/speed
 		if row.checked or d>0.:continue
 		row.checked=true
-		if kind in [Route.OPEN,Route.CROSS] and absf(kid.position.x-row.lane*STEP)<1.1 and not protected():
+		if kind in [Route.OPEN,Route.CROSS] and absf(row.z-last_clear)>.05 and absf(kid.position.x-row.lane*STEP)<1.1 and not protected():
 			trick("Dodge",25)
 func finish(win):
 	if finished:return
 	finished=true
+	cancel_input()
+	refresh_day()
+	put("jumps",val("jumps")+cleared_jumps)
 	mode="won" if win else "caught"
 	caught_time=.76
 	kid.visible=true
@@ -714,6 +773,7 @@ func animate(actor,running,amount,duck):
 	if not running:actor.position.y=bounce
 	elif actor==mom:actor.position.y=bounce*.6
 func pose_run(dt):
+	if dt==0:kid.position=Vector3.ZERO
 	var pan=0.
 	if street.branch:
 		var m=distance-street.entrance
@@ -728,7 +788,6 @@ func pose_run(dt):
 	kid.visible=ride!=Route.AUTO
 	animate(kid,true,1. if jump==0 else .45,slide>0.)
 	if dt==0:
-		kid.position=Vector3.ZERO
 		camera.position.x=0
 		mom.position=Vector3(0,0,street.gap)
 		mom.rotation=Vector3(0,PI,0)
@@ -747,16 +806,14 @@ func run_tick(dt):
 		speed*=1.-.38*stumble/.62
 	var ds=speed*dt
 	var old=int(distance*2)
+	if stage>=0:ds=minf(ds,target-distance)
 	distance+=ds
 	street.frame(distance)
 	if has_power(10):serial+=int(distance*2)-old
 	score=int(distance*2)+serial
-	if stage<0 and val("farthest")>0 and distance>val("farthest") and not got_record:
+	if stage<0 and val("farthest")>0 and int(distance)>val("farthest") and not got_record:
 		got_record=true
 		quip("best","New distance record!",true)
-	if stage>=0 and distance>=target:
-		distance=target
-		finish(true);return
 	rain=maxf(0.,rain-dt)
 	coin_pop=maxf(0,coin_pop-dt)
 	reward_time=maxf(0,reward_time-dt)
@@ -815,6 +872,8 @@ func run_tick(dt):
 	street.place(self)
 	pose_run(dt)
 	update_objects(ds,dt)
+	if mode=="run" and stage>=0 and distance>=target:
+		finish(true);return
 	if mode=="run":
 		field.transport(self)
 		kid.visible=ride!=Route.AUTO
@@ -833,8 +892,11 @@ func confetti(dt):
 		if obj.position.z>15:obj.position.z-=57
 		obj.visible=festival>0
 func _physics_process(dt):
-	timer+=dt
-	notice=maxf(0,notice-dt)
+	if mode!="pause":
+		timer+=dt
+		notice=maxf(0,notice-dt)
+	daily_check-=dt
+	if daily_check<=0 and mode=="menu":refresh_day()
 	match mode:
 		"menu":pose_menu()
 		"intro":
@@ -857,8 +919,12 @@ func _physics_process(dt):
 			mom.position=mom.position.move_toward(Vector3(kid.position.x-.66,0,.76),dt*12)
 			animate(mom,false,0.,false)
 	ui.tick(dt)
-func back():
+func cancel_input():
 	touch=false
+	if ui:ui.cancel_input()
+
+func back():
+	cancel_input()
 	match mode:
 		"menu":
 			if page!="menu":menu()
@@ -871,11 +937,16 @@ func _notification(what):
 	if what==NOTIFICATION_WM_CLOSE_REQUEST:
 		get_tree().quit()
 	if what==NOTIFICATION_WM_GO_BACK_REQUEST:back()
-	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_APPLICATION_PAUSED] and mode in ["run","intro"] and not autoplay:
-		mode="pause"
-		touch=false
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_APPLICATION_PAUSED]:
+		cancel_input()
+		if mode in ["run","intro"] and not autoplay:
+			mode="pause"
+			for player in voices:player.stop()
+			if field:field.voice.stop()
+	if what in [NOTIFICATION_APPLICATION_FOCUS_IN,NOTIFICATION_APPLICATION_RESUMED]:daily_check=0.
 func _input(e):
 	if e is InputEventKey and e.pressed and not e.echo:
+		cancel_input()
 		if mode=="menu" and page=="closet" and e.keycode in [KEY_LEFT,KEY_RIGHT,KEY_A,KEY_D]:
 			ui.dispatch("prevskin" if e.keycode in [KEY_LEFT,KEY_A] else "nextskin")
 			return
@@ -885,7 +956,7 @@ func _input(e):
 		if e.keycode in [KEY_SPACE,KEY_ENTER]:
 			match mode:
 				"menu":
-					if page=="story":start(ui.story_id)
+					if page=="story":button("l"+str(ui.story_id))
 					elif page=="menu":start()
 					elif page=="closet" and ui.preview==val("suit"):start()
 				"intro","pause":mode="run"
@@ -903,7 +974,10 @@ func _input(e):
 	if e is InputEventScreenTouch or e is InputEventMouseButton:
 		if e is InputEventMouseButton and e.button_index!=MOUSE_BUTTON_LEFT:return
 		if e is InputEventScreenTouch and e.index!=0:return
+		if e.canceled:
+			cancel_input();return
 		if e.pressed:
+			cancel_input()
 			origin=e.position
 			touch=false
 			if mode=="intro":
@@ -913,18 +987,22 @@ func _input(e):
 			if ui.press(origin):return
 			touch=mode=="run"
 		else:
+			if touch:swipe(e.position)
 			touch=false
 			ui.release(e.position)
 	elif e is InputEventScreenDrag or e is InputEventMouseMotion:
 		if e is InputEventScreenDrag and e.index!=0:return
 		ui.hover=ui.hit(e.position) if e is InputEventMouseMotion else ""
 		if ui.pending!="":ui.pressed=ui.pending if ui.hit(e.position)==ui.pending else ""
-		if not touch:return
-		var diff=e.position-origin
-		if diff.length()>maxf(16.,get_viewport().get_visible_rect().size.x*.045):
-			touch=false
-			if absf(diff.x)>absf(diff.y):move(0 if diff.x<0 else 1)
-			else:move(2 if diff.y<0 else 3)
+		if touch:swipe(e.position)
+
+func swipe(point):
+	var diff=point-origin
+	if diff.length()>maxf(16.,get_viewport().get_visible_rect().size.x*.045):
+		touch=false
+		if absf(diff.x)>absf(diff.y):move(0 if diff.x<0 else 1)
+		else:move(2 if diff.y<0 else 3)
+
 func button(action):
 	play("click")
 	match action:
@@ -938,13 +1016,21 @@ func button(action):
 		"next":start((stage+1)%10)
 		"hints":
 			put("hints",1-val("hints"));tutorial=val("hints")>0 or val("runs")<3 or stage==0;save()
-		"sound":put("muted",1-val("muted"));save()
+		"sound":
+			put("muted",1-val("muted"))
+			if val("muted"):
+				for player in voices:player.stop()
+				field.voice.stop()
+			save()
 		"story","closet","daily","help","homebase":page=action
 		_:
+			if action.length()!=2 or not action.substr(1).is_valid_int():return
 			var id=int(action.substr(1))
 			match action[0]:
-				"l":start(id)
+				"l":
+					if id<STORIES.size() and id<=val("story"):start(id)
 				"h":
+					if id>=COSTS.size():return
 					var key="house"+str(id)
 					if val(key)>0:return
 					if val("bank")<COSTS[id]:
@@ -955,6 +1041,7 @@ func button(action):
 					save()
 					say(HOUSES[id]+" ready!")
 				"c":
+					if id>=costumes.size():return
 					if id==3 and val("secrets")<3:
 						say("Find 3 shop secrets!")
 						return
@@ -966,6 +1053,8 @@ func button(action):
 						put(action,1)
 					put("suit",id);choose();save()
 				"d":
+					refresh_day()
+					if id>=Hud.GOALS.size() or val(Hud.STATS[id])<Hud.GOALS[id]:return
 					if val("claimed") & (1<<id):return
 					put("claimed",val("claimed") | (1<<id))
 					put("bank",val("bank")+50);save()

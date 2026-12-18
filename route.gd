@@ -252,7 +252,11 @@ func next():
 			var h=.86
 			if action==JUMP:h=2.36-abs(j)*.51
 			elif action==DUCK:h=.5
-			r.objects.append([COIN,trail,z+j*1.78,h])
+			var coin_z=z+j*1.78
+			if r.kind==SHOP:coin_z=z+(j-2)*2.
+			# Both paths rejoin at the power-up. Start its trail after the merge.
+			if beat==6 and r.kind==BONUS:coin_z=z+(j+3 if j<0 else j+2)*1.78
+			r.objects.append([COIN,trail,coin_z,h])
 	r.lane=l
 	previous=trail
 	index+=1

@@ -23,27 +23,31 @@ func tick(dt):
 	if state!=context():
 		state=context()
 		taps.clear()
-		pressed=""
-		pending=""
+		cancel_input()
 		elapsed=0.
 		hover=""
 	queue_redraw()
 
+func cancel_input():
+	input_state=""
+	pressed=""
+	pending=""
+
 func press(p):
 	press_point=p
-	pressed=hit(p)
+	pressed=hit(p) if context()==state else ""
 	pending=pressed
 	input_state=context()
 	return pressed!=""
 
 func release(p):
 	var key=pending
-	pending=""
-	pressed=""
-	if key!="" and input_state==context() and hit(p)==key:
+	var from=input_state
+	cancel_input()
+	if key!="" and from==context() and hit(p)==key:
 		dispatch(key)
 		return true
-	if input_state=="closet" and context()=="closet" and key=="":
+	if from=="closet" and context()=="closet" and key=="":
 		var change=(p-press_point)/k
 		if absf(change.x)>56. and absf(change.x)>absf(change.y):
 			dispatch("nextskin" if change.x<0 else "prevskin")
@@ -58,7 +62,8 @@ func dispatch(key):
 	if key=="storylist":story_id=mini(9,maxi(0,game.stage+1))
 	if key.begins_with("node"):
 		game.play("click")
-		story_id=int(key.substr(4))
+		var stop=int(key.substr(4))
+		if stop>=0 and stop<STOPS.size() and stop<=game.val("story"):story_id=stop
 		return
 	if key in ["prevskin","nextskin"]:
 		game.play("click")
