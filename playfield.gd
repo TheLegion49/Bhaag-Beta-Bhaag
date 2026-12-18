@@ -1,10 +1,9 @@
 extends Node3D
 const Route=preload("res://route.gd")
-const NAMES=["barrier","laundry","parked_auto","tank","cart","coin","magnet","shield","shoes","spice","double","nani","auto_pass","kite_pass","ramp","secret","gate","record"]
+const NAMES=["produce","awning","parked_auto","tank","cart","coin","magnet","shield","shoes","spice","double","nani","auto_pass","kite_pass","pothole","secret","water_pit","record","trench","hatchback","jeep","offroad","motorbike","bus","scooter","truck","tractor","bicycle","erickshaw","van","sedan","mangoes","flower_stall","shutter","tea_stall","puddle","shop_marker","cow","melon","crates","pipe","stumps"]
 var replacements={}
 var auto
 var kite
-var gate
 var voice=AudioStreamPlayer.new()
 var sparks=[]
 var home=[]
@@ -28,32 +27,21 @@ func model(parent,mesh):
 	return m
 
 func setup(g):
-	for key in NAMES+["auto_ride","kite_ride","gate_runner","garden","shop","lights"]:
+	for key in NAMES+["auto_ride","kite_ride","interior0","interior1","interior2","interior3","interior4","interior5","roundabout","pedestrian","chase_bicycle","chase_scooter","chase_auto","garden","shop","lights"]:
 		var path="res://overrides/"+key+".tscn"
 		if ResourceLoader.exists(path):replacements[key]=load(path)
 	add_child(voice)
-	# Temporary blockout follows the same profile as the traversal code.
 	var a=g.art
-	a.begin()
-	for i in 32:
-		var slope=Route.elevation(i+1)-Route.elevation(i)
-		var y=Route.elevation(i+.5)
-		a.b("007f88",0,y-.11,-i-.5,2.29,.22,sqrt(1+slope*slope)+.018,0,0,atan(slope))
-		for s in [-1,1]:
-			a.b("ffd444",s*1.07,y+.017,-i-.5,.12,.055,1.1,0,0,atan(slope))
-		if i in [1,3,5]:
-			for s in [-1,1]:
-				a.b("fff4cd",s*.35,y+.04,-i-.5,.84,.06,.17,0,0,atan(slope),-s*.48)
-	for z in [-9,-23]:
-		for s in [-1,1]:a.b("194262",s*.94,1.35,z,.1,2.7,.14)
-	for mesh in [g.props[9],g.props[6],a.end(),g.props[10],null,null]:g.props.append(mesh)
+	for id in range(12,NAMES.size()):
+		if id==12:g.props.append(g.props[9])
+		elif id==13:g.props.append(g.props[6])
+		elif id==15:g.props.append(g.props[10])
+		elif id in [17,36]:g.props.append(null)
+		elif id==28:g.props.append(a.extra(id))
+		else:g.props.append(a.extra(id))
 	auto=instance("auto_ride",g.props[2])
 	if auto is MeshInstance3D:auto.rotation.y=PI
 	kite=instance("kite_ride",g.props[6])
-	gate=replacements.gate_runner.instantiate() if replacements.has("gate_runner") else g.mom.duplicate()
-	add_child(gate)
-	gate.set_meta("parts",{})
-	for part in gate.get_children():gate.get_meta("parts")[part.name]=part
 	var cube=BoxMesh.new()
 	cube.size=Vector3(.17,.14,.16)
 	for i in 46:
@@ -116,7 +104,7 @@ func line(id):
 
 func reset():
 	voice.stop()
-	for o in [auto,kite,gate]:o.visible=false
+	for o in [auto,kite]:o.visible=false
 	for s in sparks:
 		s.obj.visible=false
 		s.life=0.

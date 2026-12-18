@@ -84,9 +84,9 @@ func subpage():
 				var owned=game.val("house"+str(j))
 				var t=game.HOUSES[j]+"    /    "+("Built" if owned else str(game.COSTS[j])+" coins")
 				btn("h"+str(j),t,51,280+j*92,438,68,LIME if owned else PAPER,19)
-			txt("Found on the high road",270,609,19,LIME)
+			txt("Found on the shops",270,609,19,LIME)
 			txt(str(game.val("secrets"))+(" secret" if game.val("secrets")==1 else " secrets"),270,668,32)
-			txt("Take the teal ramp and stay on top.",270,732,20,PAPER,0,SMALL)
+			txt("Take a shop lane. Stay centre for the secret.",270,732,20,PAPER,0,SMALL)
 		"story":
 			panel(71,750,"Story mode")
 			txt("Finish    /    Find a secret    /    No hits",270,800,20,PAPER,0,SMALL)
@@ -114,7 +114,7 @@ func subpage():
 				var v=game.val(["metres","cash","jumps"][j])
 				var goal=[500,80,6][j]
 				var y=283+j*120
-				txt(["Run","Coins","Hurdles"][j]+"   "+str(mini(v,goal))+" / "+str(goal),166,y+32,18)
+				txt(["Run","Coins","Jumps"][j]+"   "+str(mini(v,goal))+" / "+str(goal),166,y+32,18)
 				rect(65,y+53,206,11,NAVY,5)
 				rect(65,y+53,206*minf(1,float(v)/goal),11,LIME,5)
 				if game.val("claimed") & (1<<j):txt("Claimed",395,y+40,18,LIME)
@@ -125,12 +125,17 @@ func subpage():
 				var earned=[game.val("runs")>=1,game.val("best")>=2000,game.val("story")==10][j]
 				txt(["First run","2K score","Story star"][j],111+j*159,716,16,LIME if earned else Color("8999c1"))
 		"help":
-			panel(87,724,"How to play")
-			var lines=["Swipe to play" if OS.has_feature("mobile") else "Swipe or use arrow keys / WASD","Left and right change lanes.","Jump red barriers. Slide under purple.","Dodge autos, carts and water tanks.","Gold arcs show jumps. Low coins mean duck.","Two hits in 8 seconds? Pakde gaye!","Teal ramp = high road and secret.","Clear 6 moves for Golgappa Fury.","Two clean moves shake Mummy off.","Pause at the top right." if OS.has_feature("mobile") else "P pauses. Space jumps or retries."]
-			for j in lines.size():txt(lines[j],270,213+j*55,20,LIME if j==0 or j in [6,7,8] else PAPER,0,SMALL)
+			panel(66,750,"How to play")
+			btn("hints","Jump hints   /   "+("Always" if game.val("hints") else "Intro runs"),61,736,418,52,LIME,17)
+			var lines=["Swipe to play" if OS.has_feature("mobile") else "Swipe or use arrow keys / WASD","Left and right change lanes.","Jump pits and crates. Duck under awnings.","Avoid vehicles and full-sized stalls.","Gold arcs show jumps. Low coins mean duck.","Big crashes end a run. Two stumbles too!","Shop lane = fast route and secret.","Clear 6 moves for Golgappa Fury.","Two clean moves shake Mummy off.","Pause at the top right." if OS.has_feature("mobile") else "P pauses. Space jumps or retries."]
+			for j in lines.size():txt(lines[j],270,192+j*55,20,LIME if j==0 or j in [6,7,8] else PAPER,0,SMALL)
 	btn("home","Back",115,847,310,64)
 func runner():
 	var g=game
+	if g.rain>0:
+		for i in 40:
+			var pt=Vector2(fposmod(i*79.-g.timer*88,540.),fposmod(i*107.+g.timer*685,960.))
+			draw_line(pt,pt+Vector2(-3,20),Color("b4f0ffba"),2)
 	if g.impact_fx>0:
 		for x in [0,531]:rect(x,-250,9,1500,RED,0)
 	if g.has_power(9):
@@ -156,7 +161,7 @@ func runner():
 		if timed:prompt+=(" NOW" if g.lead_time<=.61 else " SOON")
 		rect(125,711,290,57,INK,20)
 		txt(prompt,270,747,23,LIME if timed and g.lead_time<=.61 else g.cue_color)
-		rect(145,754,250*clampf(g.lead_time/1.74,0,1),5,g.cue_color,2)
+		rect(145,754,250*clampf(g.lead_time/1.95,0,1),5,g.cue_color,2)
 	if g.danger>0:
 		rect(130,785,280,52,INK)
 		txt("Mummy close!   "+str(g.bailout)+"/2",270,811,18,Color("ff8977"))

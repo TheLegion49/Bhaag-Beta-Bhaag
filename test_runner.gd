@@ -14,43 +14,75 @@ func key(code):
 	var e=InputEventKey.new()
 	e.keycode=code;e.pressed=true
 	g._input(e)
+var shops_enabled=true
 func steer():
 	for row in g.track:
 		var d=row.z-g.distance
 		if d<-.8:continue
 		if d>g.speed*.66:return
-		var l=g.lane
-		match row.kind:
-			"Dodge","High road","Ride","Bonus":l=row.lane
-			"Shortcut":l=0
-			"Choice":
-				if row.beat!=5:l=0
+		var l=0
+		var k=g.instruction(row)
+		if k in ["Dodge","Crossing","Ride","Bonus"]:l=row.lane
+		if k=="Shop" and shops_enabled:l=row.lane
 		if g.lane!=l:g.move(1 if l>g.lane else 0)
 		if d>=0 and d<=g.speed*.37:
-			if row.kind=="Jump" and g.jump<=0:g.move(2)
-			if row.kind=="Slide" and g.slide<=0:g.move(3)
+			if k=="Jump" and g.jump<=0:g.move(2)
+			if k=="Slide" and g.slide<=0:g.move(3)
 		return
-func simulate(id,hz=60):
+var flows={}
+var models={}
+func simulate(id,hz=60,interior=true):
+	shops_enabled=interior
 	g.start(id,true)
 	var peak=0
-	var max_height=0.
 	var rides={}
-	var seen=0
+	var parked={}
+	var mounted={}
+	var followed=false
+	var worst=0.
+	var last_mum=g.distance-g.mom.position.z
+	check(is_equal_approx(g.mom.position.z,g.street.gap),"spawn at follow distance")
+	var collided=false
 	for tick in range(hz*350):
 		if g.mode!="run":break
 		steer()
 		g._physics_process(1./hz)
+		if g.mode!="run":break
+		if g.impacts and not collided:
+			print("unexpected hit ",id," ",g.distance," ",g.lane)
+			collided=true
+		if tick%30==0:
+			for obj in g.objects:
+				if g.Route.vehicle(obj.id):
+					flows[obj.flow]=true
+					models[obj.id]=true
 		peak=maxi(peak,g.objects.size()+g.pool.size())
-		max_height=maxf(max_height,g.floor_y)
 		if g.ride:rides[g.ride]=true
-		if g.field.gate.visible:seen+=1
+		if g.street.branch and g.distance-g.street.entrance>30 and g.distance-g.street.entrance<46:
+			followed=absf(g.mom.position.x)<3.8 and absf(g.street.focus)>7.9
+		var mum_d=g.distance-g.mom.position.z
+		if id==-1:
+			for j in g.street.transport.size():
+				var mount=g.street.transport[j]
+				if not mount.visible:continue
+				var remaining=g.street.PICKUPS[j]-mum_d
+				if remaining>12 and remaining<35:parked[j]=true
+				if remaining< -4 and g.street.pursuit==j+1 and absf(mount.position.z-g.mom.position.z)<.05:
+					mounted[j]=true
+		if g.mom.position.z<=0 or mum_d<last_mum-.02 or mum_d-last_mum>32./hz:worst=1.
+		last_mum=mum_d
 		if g.distance>4800:break
-	print("Level ",id," distance ",int(g.distance)," pool ",peak," state ",g.mode," hits ",g.impacts," secrets ",g.discoveries," rides ",rides)
-	check(peak<152,"pool grows")
-	check(max_height>2.7 and g.discoveries>0,"ramp "+str(id))
-	check(seen>0 and g.intercepted>0,"gate "+str(id))
-	check(g.impacts==0,"unavoidable hit "+str(id))
+	print("Level ",id," shops ",interior," distance ",int(g.distance)," pool ",peak," state ",g.mode," hits ",g.impacts," tokens ",g.discoveries)
+	check(peak<155,"pool grows")
+	check(worst==0,"Mummy must follow, no teleport")
+	if interior:
+		check(g.street.taken>0 and g.discoveries>0,"missing secret "+str(id))
+		check(followed,"Mummy did not follow through shop")
+	else:check(g.street.taken==0 and g.discoveries==0,"accidental branch")
+	check(g.impacts==0,"hit "+str(id))
 	if id==-1:
+		check(parked.size()==3,"three roadside pickups")
+		check(mounted.size()==3,"three chase vehicle handoffs")
 		check(g.distance>4799,"endless stopped")
 		check(rides.has(12) and rides.has(13),"missing rides")
 		check(g.smashes>0,"auto never smashes")
@@ -84,15 +116,24 @@ func test():
 	key(KEY_P);g._physics_process(.1)
 	check(g.distance==0 and g.mode=="pause","pause")
 	key(KEY_P)
-	for id in 5:
-		g.start(-1,true);g.clear()
+	for id in [0,1,2,3,4,14,16,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35]:
+		g.start(-1,true)
+		g.clear()
 		g.spawn(id,0,0,0)
-		if id==0:
-			g.move(2)
-			g.kid.position.y=1.3
-		if id==1:g.move(3)
 		g.update_objects(.1,.016)
-		check((g.danger>0)==(id>1),"collision "+str(id))
+		if g.Route.major(id):check(g.mode=="caught","major "+str(id))
+		elif id==35:check(g.mode=="run" and g.danger==0,"puddle")
+		else:check(g.danger>0 and g.mode=="run","minor "+str(id))
+		if g.Route.low(id) or g.Route.overhead(id):
+			g.start(-1,true)
+			g.clear()
+			g.spawn(id,0,0,0)
+			if g.Route.low(id):g.kid.position.y=1.2
+			else:g.slide=.33
+			g.update_objects(.1,.016)
+			check(g.mode=="run" and g.impacts==0 and g.chain==1,"action "+str(id))
+	g.start(-1,true)
+	g.crash()
 	g.crash()
 	check(g.mode=="run","grace")
 	g.immunity=0;g.score=123
@@ -159,9 +200,28 @@ func test():
 			var row=g.route.next()
 			if trial:check(snapshot[i]==JSON.stringify(row),"route drift")
 			else:snapshot.append(JSON.stringify(row))
+	for flow in ["towards","away","parked","cross","merge"]:
+		g.start(0,true)
+		g.clear()
+		var car=g.spawn(19,1,18.,0.,flow)
+		g.update_objects(0.,0.)
+		var before=car.obj.position
+		g.distance=4.
+		g.street.frame(g.distance)
+		g.update_objects(4.,.33)
+		var relative=car.obj.position.z-before.z
+		match flow:
+			"towards","merge":check(relative>4.,flow)
+			"away":check(relative>0. and relative<4.,flow)
+			"parked":check(is_equal_approx(relative,4.),flow)
+			"cross":check(absf(car.obj.position.x-before.x)>1.,flow)
 	for i in 10:simulate(i)
 	check(g.val("story")==10,"unlocks")
 	simulate(-1,30)
-	simulate(-1,60)
+	simulate(-1,60,false)
+	for i in [0,1,5,9]:simulate(i,30,false)
+	print("Cars ",models.keys()," flows ",flows.keys())
+	for name in ["merge","towards","away","cross","parked"]:check(flows.has(name),name)
+	check(models.size()>=11,"variety")
 	print("Checks ",count," failures ",failures)
 	quit(1 if failures else 0)

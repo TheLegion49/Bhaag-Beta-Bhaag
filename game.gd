@@ -4,9 +4,14 @@ const Hud=preload("res://hud.gd")
 const Kid=preload("res://chintu.glb")
 const Mom=preload("res://mummy.glb")
 const STEP=2.35
-const AREAS=["Shanti Colony","Mango Bazaar","Chhat Express"]
+const Streets=preload("res://streets.gd")
+var street=Streets.new()
+var stumble=0.
+var rain=0.
+var tutorial=true
+const AREAS=["Shanti Colony","Ring Road","Mango Bazaar","School Chowk","Khet Road","Expressway"]
 const POWERS=["Magnet","Tiffin shield","PT shoes","Spicy boost","Double marks","Nani's help"]
-const STORIES=["Result day","Tuition bunk","Lost tiffin","Window trouble","Market dash","Mango mayhem","Terrace escape","Kite chase","Last shortcut","Nani's house"]
+const STORIES=["Result day","Tuition bunk","Lost tiffin","Window trouble","Market dash","Mango mayhem","Khet escape","Kite chase","Last shortcut","Nani's house"]
 const TAUNTS=["Ruk ja, beta!","Ghar toh aayega na?","Papa ko bulaun?","Arre, sambhal!","Kitna bhaagega?","Chintu! Idhar aa!"]
 var profile="user://colony.cfg"
 var data=ConfigFile.new()
@@ -32,7 +37,7 @@ const INTRO_LINES=[
 	["Missing tiffins","FOUND UNDER BED","12 BOXES","PHIR SE?!"],
 	["Screen time","JUST ONE MORE MATCH","14 HRS","BAS KAR!"],
 	["Gully cricket","WINDOWS BROKEN","4 IN 1","WAH BETA!"]]
-const FAILS=["Road band, beta!","Kapde bhi le aana!","Meter se chalein?","Paani chahiye?","Aam khaoge?"]
+
 const HOUSES=["Roof garden","Chai stall","Party lights"]
 const COSTS=[60,120,180]
 var route
@@ -43,11 +48,10 @@ var powers={}
 var ride=0
 var ride_left=0.
 var floor_y=0.
-var ramp_lane=0
-var ramp_at=-100.
+
 var chain=0
 var peak=0
-var intercepted=0
+
 var impacts=0
 var spices=0
 var discoveries=0
@@ -81,13 +85,13 @@ var jump=0.;var slide=0.;var danger=0.;var immunity=0.
 var target=0;var stage=-1;var area=0;var serial=0
 var timer=0.;var phase=0.;var intro=0.;
 var toast="";var notice=0.;var zone_timer=0.;var record=false
-var festival=0.;var nextfest=105.;var party=0
+var festival=0.;var nextfest=172.;var party=0
 var touch=false;var origin=Vector2.ZERO
 var voices=[];var sounds={};var voice=0
 var rng=RandomNumberGenerator.new()
 var finished=false
 var caught_time=0.
-const STORY_LINES=["Mummy saw your maths marks.","Sir saw you at the momo stall.","Your seventh dabba is missing.","That six went through a window.","You forgot to buy dhaniya!","Mangoes rolling down the gully!","Take the shortcut upstairs.","Catch the last kite before dark.","Mummy knows this route too.","Nani is waiting at the gate!"]
+const STORY_LINES=["Mummy saw your maths marks.","Sir saw you at the momo stall.","Your seventh dabba is missing.","That six went through a window.","You forgot to buy dhaniya!","Mangoes rolling down the gully!","Cut through the market.","Catch the last kite before dark.","Mind the traffic at the chowk.","Nani is waiting at the gate!"]
 var costumes=["School day","Cricket club","Mango team","Sharma Jr."]
 var autoplay=false
 func val(key):
@@ -116,10 +120,10 @@ func _ready():
 	refresh_day()
 	rng.randomize()
 	world()
-	for a in 3:
-		for n in 4:tiles.append(art.street(a,n))
+	for a in 10:
+		for n in 3:tiles.append(art.street(a,n))
 	for n in 12:props.append(art.prop(n))
-	for n in 9:
+	for n in 11:
 		var block=MeshInstance3D.new()
 		add_child(block)
 		shop_sign(block,n)
@@ -147,6 +151,8 @@ func _ready():
 		for part in actor.get_children():actor.get_meta("parts")[part.name]=part
 	add_child(field)
 	field.setup(self)
+	add_child(street)
+	street.setup(self)
 	ui=Hud.new()
 	ui.game=self
 	var layer=CanvasLayer.new()
@@ -204,12 +210,12 @@ func audio_setup():
 		var player=AudioStreamPlayer.new()
 		add_child(player)
 		voices.append(player)
-	for name in ["pocket","jump","bump","swish","click"]:
+	for name in ["pocket","jump","bump","swish","click","horn"]:
 		var wav=AudioStreamWAV.new()
 		wav.format=AudioStreamWAV.FORMAT_16_BITS
 		wav.mix_rate=22050
 		var bytes=PackedByteArray()
-		var length={"pocket":.105,"jump":.23,"bump":.31,"swish":.18,"click":.06}[name]
+		var length={"pocket":.105,"jump":.23,"bump":.31,"swish":.18,"click":.06,"horn":.38}[name]
 		bytes.resize(int(length*22050)*2)
 		var noise=0.
 		for j in int(length*22050):
@@ -220,6 +226,10 @@ func audio_setup():
 				"pocket":v=(sin(10140*t)+.43*sin(16788*t)+noise)*.21*exp(-34*t)
 				"bump":v=(sin(630*t-473*t*t)+noise)*exp(-16*t)*.8
 				"jump":v=noise*sin(t/length*PI)*.72
+				"horn":
+					var phase_horn=2467.*t+sin(43.*t)*.17
+					var amp=clampf(minf(t,.31-t)*34.,0.,1.)
+					v=(sin(phase_horn)+.56*sin(phase_horn*2.)+noise*.21)*amp*.25
 				"click":v=(sin(t*2120)+noise)*exp(-77*t)*.42
 			bytes.encode_s16(j*2,int(clampf(v,-1,1)*(1-t/length)*16400))
 		wav.data=bytes
@@ -250,7 +260,7 @@ func shop_sign(block,n):
 	node.add_child(plate)
 	var sign=Label3D.new()
 	sign.font=preload("res://bungee.ttf")
-	sign.text=["CHAI","MITHAI","LASSI","MOMOS","KULFI","PANI","KIRANA","DHABA","CHAAT"][n]
+	sign.text=["CHAI","MITHAI","LASSI","MOMOS","KULFI","PANI","KIRANA","DHABA","CHAAT"][n%9]
 	sign.font_size=48
 	sign.pixel_size=.0081
 	sign.modulate=Color("fff3bc")
@@ -259,10 +269,12 @@ func shop_sign(block,n):
 	node.add_child(sign)
 func reset_blocks():
 	for n in blocks.size():
-		blocks[n].mesh=tiles[area*4+n%4]
+		blocks[n].transform=Transform3D.IDENTITY
+		blocks[n].mesh=tiles[area*3+n%3]
 		blocks[n].position.z=12.-n*12
 		blocks[n].get_child(0).visible=area==1 or (area==0 and n%3==0)
 func clear():
+	street.reset()
 	field.reset()
 	field.update_home(self)
 	track.clear()
@@ -279,6 +291,7 @@ func menu():
 	reset_blocks()
 	pose_menu()
 func pose_menu():
+	camera.rotation.y=0.
 	camera.position=Vector3(0,1.68,4.46)
 	camera.rotation.x=-.059
 	camera.fov=maxf(64,rad_to_deg(2*atan(.349/get_viewport().get_visible_rect().size.aspect())))
@@ -296,21 +309,22 @@ func pose_menu():
 func start(id=-1,skip=false):
 	refresh_day()
 	clear()
-	stage=id;target=0 if stage<0 else 240+stage*44
+	stage=id;target=0 if stage<0 else 312+stage*44
 	serial=0;distance=0.;score=0;coins=0;speed=10.;lane=0
 	jump=0.;slide=0.;danger=0.;immunity=0.
 	powers.clear()
-	ride=0;ride_left=0.;floor_y=0.;ramp_lane=0;ramp_at=-100.
+	ride=0;ride_left=0.;floor_y=0.;stumble=0.;rain=0.;tutorial=val("runs")<3 or stage==0 or val("hints")>0
 	last_clear=-100.;last_miss=-100.;pending_move=-1;first_touch=0.;failed_id=0
-	chain=0;peak=0;intercepted=0;impacts=0;spices=0;discoveries=0
+	chain=0;peak=0;impacts=0;spices=0;discoveries=0
 	bailout=0;smashes=0;air_buffer=0.;goal_bits=0;failed_line=""
 	coin_pop=0.;impact_fx=0.;chase_hint="";reward_time=0.;total_trails=0
 	marker_spawned=false;voice_gap=0.;got_record=false;unlocked=false
 	intro_id=rng.randi_range(0,3) if stage<0 and val("runs") else 0
 	route_seed=83921+id if id>=0 else randi()
 	route=Route.new(id,route_seed,target)
-	notice=0.;nextfest=103.;festival=0.
-	area=0 if id<0 else mini(2,id/3)
+	notice=0.;nextfest=172.;festival=0.
+	area=route.zone_at(0)
+	street.reset(route_seed)
 	rng.seed=83921+id if id>=0 else randi()
 	phase=0.;record=false;finished=false
 	choose()
@@ -320,25 +334,35 @@ func start(id=-1,skip=false):
 	zone_timer=2.
 	for j in 5:spawn(5,0,5+j*2,.83)
 	fill()
+	street.place(self)
+	update_objects(0.,0.)
 	pose_run(0.)
 func fill():
-	while route.cursor<distance+78. and (not target or route.cursor<target-6.):
+	while route.cursor<distance+105. and (not target or route.cursor<target-6.):
 		var row=route.next()
 		track.append(row)
+		street.register(row)
 		var group=[]
+		var inside=[]
 		for entry in row.objects:
-			var item=spawn(entry[0],entry[1],entry[2],entry[3])
-			if entry[0]==5:group.append(item)
-			if row.zone==1 and row.kind==Route.OPEN and entry[0]==4 and entry[1]==0:item.rolling=row.lane
-		if group.size()>=4:
-			var trail={"left":group.size()}
-			for item in group:item.trail=trail
+			var flow=entry[4] if entry.size()>4 else ""
+			var item=spawn(entry[0],entry[1],entry[2],entry[3],flow)
+			if flow=="inside":
+				item.branch=row.branch if row.branch else row.lane
+				item.entry=row.z if row.kind==Route.SHOP else row.z-24*(row.beat-3)
+			if entry[0]==5:
+				if flow=="inside":inside.append(item)
+				else:group.append(item)
+		for bunch in [group,inside]:
+			if bunch.size()>=4:
+				var trail={"left":bunch.size()}
+				for item in bunch:item.trail=trail
 	if not marker_spawned and stage<0 and val("farthest")>0 and val("farthest")<distance+70:
 		marker_spawned=true
 		spawn(Route.MARK,1,val("farthest"),2.55)
-	while track.size() and track[0].z<distance-39:track.pop_front()
+	while track.size() and track[0].z<distance-100:track.pop_front()
 
-func spawn(id,l,z,h):
+func spawn(id,l,z,h,flow=""):
 	var obj
 	if pool.is_empty():
 		obj=MeshInstance3D.new()
@@ -346,24 +370,34 @@ func spawn(id,l,z,h):
 		field.label(obj,"",Vector3.ZERO)
 	else:obj=pool.pop_back()
 	obj.mesh=props[id]
-	obj.position=Vector3(l*STEP,h,distance-z)
+	obj.position=street.at(z,l*STEP,h)
 	obj.rotation=Vector3.ZERO
 	obj.scale=Vector3.ONE
 	obj.visible=true
 	field.decorate(obj,id)
 	var sign=obj.get_child(0)
-	sign.visible=id>=6 and not field.replacements.has(field.NAMES[id])
+	sign.visible=(id in [6,7,8,9,10,11,12,13,15,17,36]) and not field.replacements.has(field.NAMES[id])
 	sign.position=Vector3(0,0,.37)
 	sign.pixel_size=.009
-	if id>=6:
-		sign.text=["M","S","J",">>","2X","N","AUTO","KITE","UP","?","!","BEST"][id-6]
+	if sign.visible:
 		if id in [12,13]:
 			sign.pixel_size=.006
 			obj.scale=Vector3.ONE*1.18
-		if id==Route.ROOF:sign.position=Vector3(0,1.45,-1.3)
-		if id==Route.GATE:sign.position=Vector3(0,3.,0)
-		if id==Route.MARK:obj.position.x=3.66
-	var item={"obj":obj,"id":id,"hit":false,"z":z,"l":l,"h":h}
+		if id==Route.SIGN:
+			sign.position=Vector3(0,2.36,0)
+			sign.text="< SHOP" if l<0 else "SHOP >"
+			sign.modulate=Color("71ffb9")
+		else:
+			sign.modulate=Color("fff6bc")
+			sign.text="BEST" if id==17 else ("?" if id==15 else ["M","S","J",">>","2X","N","AUTO","KITE"][id-6])
+	if flow=="merge":
+		sign.visible=true
+		sign.text="<" if l>0 else ">"
+		sign.position=Vector3(0,2.92,0)
+		sign.modulate=Color("ffcf35")
+		sign.pixel_size=.017
+	var item={"obj":obj,"id":id,"hit":false,"z":z,"l":l,"h":h,"flow":flow,"branch":0,"entry":0.,"x":l*STEP,"y":h}
+	if flow=="cross":item.dir=1 if int(z/24)%2 else -1
 	objects.append(item)
 	return item
 func recycle(item):
@@ -380,7 +414,7 @@ func move(dir,buffered=false):
 			for row in track:
 				if row.z<distance:continue
 				var t=(row.z-distance)/speed
-				if t>.61 and t<=.83 and row.kind==(Route.JUMP if dir==2 else Route.DUCK):
+				if t>.61 and t<=.83 and instruction(row)==(Route.JUMP if dir==2 else Route.DUCK):
 					first_touch=t-.54
 					pending_move=dir
 					return
@@ -439,7 +473,7 @@ func pickup(id):
 		jump=0.;slide=0.;air_buffer=0.;pending_move=-1
 		if id==Route.AUTO:
 			quip("auto","Bhaiya, kahin bhi!",true)
-			for j in [8,15,24,33,42]:spawn(4 if j%2 else 0,0,distance+j,0.)
+			for j in [8,15,24,33,42]:spawn(31 if j%2 else 0,0,distance+j,0.)
 		else:
 			quip("kite","Ab udna bhi seekh gaya?",true)
 			for j in range(4,47,2):
@@ -474,42 +508,79 @@ func crash(id=0):
 	bailout=0
 	impact_fx=.27
 	last_miss=distance
-	if danger>0:
+	if danger>0 or Route.major(id):
 		failed_id=id
-		failed_line=FAILS[id] if id<5 else "Shortcut mera tha!"
+		if Route.vehicle(id):failed_line="Arre, traffic!"
+		elif id==Route.BIG:failed_line="Sadak kahaan gayi?"
+		elif Route.overhead(id):failed_line="Neeche, beta!"
+		elif id in [14,16]:failed_line="Kapde kaun dhoyega?"
+		else:failed_line="Aam khaoge?"
 		finish(false)
 	else:
-		danger=8.
-		immunity=1.08
+		danger=8.;immunity=1.08;stumble=.62
 		var which=rng.randi_range(0,TAUNTS.size()-1)
-		quip("warning"+str(which),TAUNTS[which],true)
+		quip("warning"+str(which),"Road kisne banaya?!" if id in [14,16] else TAUNTS[which],true)
 func protected():
 	return ride!=0 or has_power(9) or has_power(11)
 func protection_time():
 	return maxf(ride_left/speed,maxf(powers.get(9,0.),powers.get(11,0.)))
-func update_objects(ds,dt):
+func update_objects(_ds,dt):
 	for i in range(objects.size()-1,-1,-1):
 		var item=objects[i]
 		var o=item.obj
 		var id=item.id
-		o.position.z+=ds
-		var z=o.position.z
-		if z>(41 if id==Route.ROOF else 8):
+		var delta=item.z-distance
+		var flow=item.flow
+		var along=item.z
+		var x=item.x
+		var y=item.y
+		var facing=0.
+		var is_vehicle=Route.vehicle(id)
+		if flow=="roll":
+			along+=clampf(delta*.26,-5.,5.)
+			y=.45
+			o.rotation.x=timer*6.
+		if flow=="inside":
+			var a=item.z-item.entry
+			x+=item.branch*8.35*smoothstep(0.,17.,a)*(1.-smoothstep(55.,72.,a))
+		elif is_vehicle:
+			# Anchor motion to the scheduled encounter. This keeps warning
+			# windows stable when the player boosts or stumbles.
+			var factor=.78 if id in [Route.BIKE,Route.SUV] else (.36 if id in [Route.BUS,Route.TRUCK,Route.TRACTOR,Route.CYCLE] else .55)
+			match flow:
+				"towards","merge":
+					along+=18.*tanh(delta*factor/18.)
+					if flow=="merge":x+=signf(x)*1.12*smoothstep(8.,23.,delta)
+				"away":
+					along-=12.*tanh(delta*.36/12.)
+					facing=PI
+				"cross":
+					x=item.dir*clampf(-delta*.48,-16.,16.)
+					facing=item.dir*PI*.5
+				"parked":facing=PI if item.l<0 else 0.
+			if flow!="cross":facing-=atan((street.bend(along+1)-street.bend(along-1))*.5-street.slope)
+			o.rotation.y=facing
+		if distance-along>10 or (flow=="cross" and delta< -19):
 			recycle(item);objects.remove_at(i);continue
-		if id in [Route.ROOF,Route.GATE,Route.MARK]:continue
-		if item.has("rolling"):
-			# The marked outer lane stays clear even if the cart crosses early.
-			o.position.x=lerpf(-item.rolling*3.8,0.,smoothstep(-23.,-8.,z))
-		var dx=absf(o.position.x-kid.position.x)
-		if id>=5:
-			var pull=id==5 and has_power(6)
-			if id==5:
-				o.rotation.y=sin(timer*4+z*.22)*1.18
-				if pull and z> -7.:
-					o.position.x=move_toward(o.position.x,kid.position.x,dt*26.)
-					o.position.y=move_toward(o.position.y,kid.position.y+.86,dt*20.)
-			var near=absf(kid.position.y+.87-o.position.y)<1.4
-			if absf(z)<.82 and dx<1.02 and (near or pull or (ride==Route.AUTO and id==5)):
+		var z=distance-along
+		var pull=id==5 and has_power(6)
+		var in_shop=street.branch!=0 and item.z>street.entrance and item.z<street.entrance+72
+		var same_path=in_shop==(flow=="inside")
+		if pull and same_path and z> -7.:
+			item.x=move_toward(item.x,kid.position.x,dt*26.)
+			item.y=move_toward(item.y,kid.position.y+.86,dt*20.)
+			x=item.x+street.focus
+			y=item.y
+		if id==Route.MARK:x=3.66
+		o.position=street.at(along,x,y)
+		o.visible=delta<95 and (flow!="cross" or absf(x)<14.) and (id!=Route.SIGN or delta>2.)
+		if flow=="merge":o.get_child(0).visible=delta>6. and delta<34.
+		if not same_path:continue
+		var dx=absf(x-street.focus-kid.position.x)
+		if id in [Route.SIGN,Route.MARK]:continue
+		if id in [5,6,7,8,9,10,11,12,13,15]:
+			if id==5:o.rotation.y=sin(timer*4+z*.22)*1.18
+			if absf(z)<.82 and dx<1.02 and (absf(kid.position.y+.87-y)<1.4 or pull or (ride==Route.AUTO and id==5)):
 				pickup(id)
 				if id!=5 or int(coins)%2==0:field.burst(o.position,true)
 				if item.has("trail"):
@@ -519,68 +590,79 @@ func update_objects(ds,dt):
 						var bonus=award(35)
 						if reward_time<=0:reward("Full trail  +"+str(bonus))
 				recycle(item);objects.remove_at(i)
-		elif not item.hit and z>=-.43 and z<.61 and dx<1.19 and absf(item.z-last_clear)>.05:
-			item.hit=true
-			last_clear=item.z
-			if floor_y>2.5 or ride==Route.KITE:continue
-			if ride==Route.AUTO or has_power(9):
+			continue
+		var radius=1.19
+		if id in [Route.BIKE,Route.CYCLE,Route.SCOOTER]:radius=.87
+		if flow=="cross":radius=1.42
+		var depth=.72 if flow=="cross" else Route.depth(id)
+		if item.hit or z< -depth or z>depth or dx>=radius or absf(item.z-last_clear)<.05:continue
+		item.hit=true
+		last_clear=item.z
+		if ride==Route.KITE:continue
+		if id==Route.COW and protected():
+			recycle(item);objects.remove_at(i)
+			continue
+		if id==Route.SPLASH:
+			if kid.position.y<.3:
+				field.burst(kid.position+Vector3.UP*.23,true)
+				play("swish")
+			continue
+		if ride==Route.AUTO or has_power(9):
+			if not is_vehicle and id not in [14,16,18,34,37]:
 				smashes+=1
 				field.burst(o.position+Vector3.UP)
 				reward("Smash!  +"+str(award(45)))
 				play("bump")
 				recycle(item);objects.remove_at(i)
-			elif id==0 and kid.position.y>.72:
-				put("jumps",val("jumps")+1)
-				trick("Jump")
-			elif id==1 and slide>0.:trick("Slide")
-			else:
-				crash(id)
-				if mode!="run":return
+			elif is_vehicle:
+				o.visible=false
+				recycle(item);objects.remove_at(i)
+		elif Route.low(id) and kid.position.y>.72:
+			put("jumps",val("jumps")+1)
+			trick("Jump")
+		elif Route.overhead(id) and slide>0.:trick("Slide")
+		else:
+			crash(id)
+			if mode!="run":return
+
+func instruction(row):
+	if row.inside!="" and street.branch:return row.inside
+	return row.kind
 
 func update_chase():
-	field.gate.visible=false
 	chase_hint=""
 	lead_time=0.
 	cue_color=Color("ffcf35")
 	for row in track:
 		var d=row.z-distance
-		if row.kind==Route.SIDE and d>-3. and d<speed*2.05 and not field.gate.visible:
-			field.gate.visible=true
-			field.gate.position=Vector3(row.lane*(STEP+smoothstep(.7,1.85,d/speed)*1.9),0,-d)
-			field.gate.rotation.y=-row.lane*.12
-			if d>0 and not row.has("spoken"):
-				row.spoken=true
-				quip("shortcut","Idhar aa, beta!")
-			animate(field.gate,true,.55,false)
-		if d>0. and d<speed*1.74 and chase_hint.is_empty() and (not protected() or row.kind in [Route.RIDE,Route.RAMP] or d/speed>protection_time()):
-			match row.kind:
+		var kind=instruction(row)
+		if row.beat==11 and d>0 and d<speed*1.9 and not row.has("announced"):
+			row.announced=true
+			say(Route.EVENTS[row.event],1.45)
+			if row.event==6:rain=7.
+		if d>0 and d<speed*2.3 and not row.has("spoken") and (row.junction or kind==Route.OPEN):
+			row.spoken=true
+			if ResourceLoader.exists("res://overrides/voice/horn.ogg"):
+				if not val("muted") and not autoplay:field.line("horn")
+			else:play("horn")
+		if d>0. and d<speed*1.95 and chase_hint.is_empty() and (not protected() or kind in [Route.RIDE,Route.SHOP] or d/speed>protection_time()):
+			match kind:
 				Route.JUMP:chase_hint="JUMP"
 				Route.DUCK:chase_hint="SLIDE"
-				Route.OPEN:chase_hint=["Go left","Centre","Go right"][row.lane+1]
-				Route.SIDE:
-					chase_hint="Mummy on "+("left!" if row.lane<0 else "right!")
-					cue_color=Color("ff7e69")
-				Route.RAMP:
-					chase_hint="Ramp "+("left" if row.lane<0 else "right")
+				Route.OPEN,Route.CROSS:
+					chase_hint=["Go left","Centre","Go right"][row.lane+1]
+					if row.junction:chase_hint="Cross / "+chase_hint
+					cue_color=Color("ffaf64")
+				Route.SHOP:
+					chase_hint="Shop "+("left" if row.lane<0 else "right")
 					cue_color=Color("70f2bd")
 				Route.RIDE:chase_hint="Ride in centre"
+			if not tutorial and kind in [Route.JUMP,Route.DUCK] and row.inside=="" and row.event<0:chase_hint=""
 			if not chase_hint.is_empty():lead_time=d/speed
 		if row.checked or d>0.:continue
 		row.checked=true
-		if row.kind==Route.SIDE:
-			if absf(kid.position.x-row.lane*STEP)<1.16:
-				if not protected():crash(Route.GATE)
-			elif not protected() and distance-last_miss>2.:
-				intercepted+=1
-				trick("Chakma!",65)
-				quip("chakma","Bahut smart ho gaya!",true)
-		elif row.kind==Route.OPEN and absf(kid.position.x-row.lane*STEP)<1.1 and not protected():
+		if kind in [Route.OPEN,Route.CROSS] and absf(kid.position.x-row.lane*STEP)<1.1 and not protected():
 			trick("Dodge",25)
-		elif row.kind==Route.RAMP and absf(kid.position.x-row.lane*STEP)<1.08:
-			ramp_at=row.z
-			ramp_lane=row.lane
-		if mode!="run":return
-	mom.visible=not field.gate.visible
 func finish(win):
 	if finished:return
 	finished=true
@@ -591,7 +673,7 @@ func finish(win):
 	mom.visible=true
 	if not win:
 		field.burst(Vector3(kid.position.x,.9,0.))
-		mom.position.z=2.6
+		street.grounded()
 	if not win and not val("muted") and not autoplay:field.line("caught")
 	if stage<0:put("farthest",maxi(val("farthest"),int(distance)))
 	unlocked=val("secrets")<3 and val("secrets")+discoveries>=3
@@ -630,6 +712,11 @@ func animate(actor,running,amount,duck):
 	if not running:actor.position.y=bounce
 	elif actor==mom:actor.position.y=bounce*.6
 func pose_run(dt):
+	var pan=0.
+	if street.branch:
+		var m=distance-street.entrance
+		pan=street.branch*(smoothstep(49.,58.,m)*(1.-smoothstep(63.,72.,m))-smoothstep(0.,6.,m)*(1.-smoothstep(7.,16.,m)))
+	camera.rotation.y=pan*.225
 	camera.position=Vector3(kid.position.x*.24,4.37+floor_y*.82,8.72)
 	camera.rotation.x=-.205
 	camera.fov=lerpf(camera.fov,75. if has_power(9) else 69.,minf(1,dt*7)) if dt>0 else 69.
@@ -638,17 +725,13 @@ func pose_run(dt):
 	if danger>7.4:kid.rotation.z+=sin(timer*38)*.21
 	kid.visible=ride!=Route.AUTO
 	animate(kid,true,1. if jump==0 else .45,slide>0.)
-	mom.rotation=Vector3(.08,PI,0)
-	var near=2.68 if danger>0 else 7.62
-	if distance<27:near=minf(near,2.52+distance*.14)
 	if dt==0:
 		kid.position=Vector3.ZERO
 		camera.position.x=0
-		mom.position=Vector3(-1.37,0,2.52)
-	mom.position.z=move_toward(mom.position.z,near,dt*5)
-	mom.position.x=move_toward(mom.position.x,kid.position.x+(-1.28 if lane>=0 else 1.28),dt*8)
-	animate(mom,true,.9,false)
-	if danger>0:mom.position.y+=floor_y
+		mom.position=Vector3(0,0,street.gap)
+		mom.rotation=Vector3(0,PI,0)
+	else:
+		street.follow(self,dt)
 func run_tick(dt):
 	for id in powers.keys():
 		powers[id]-=dt
@@ -656,9 +739,14 @@ func run_tick(dt):
 	phase+=dt*speed*1.04
 	speed=minf(19.,10.+distance*.011)
 	if has_power(9):speed+=4.
+	if street.branch and distance>street.entrance+15 and distance<street.entrance+55:speed*=1.15
+	if stumble>0.:
+		stumble=maxf(0.,stumble-dt)
+		speed*=1.-.38*stumble/.62
 	var ds=speed*dt
 	var old=int(distance*2)
 	distance+=ds
+	street.frame(distance)
 	if has_power(10):serial+=int(distance*2)-old
 	score=int(distance*2)+serial
 	if stage<0 and val("farthest")>0 and distance>val("farthest") and not got_record:
@@ -667,6 +755,7 @@ func run_tick(dt):
 	if stage>=0 and distance>=target:
 		distance=target
 		finish(true);return
+	rain=maxf(0.,rain-dt)
 	coin_pop=maxf(0,coin_pop-dt)
 	reward_time=maxf(0,reward_time-dt)
 	voice_gap=maxf(0,voice_gap-dt)
@@ -694,17 +783,16 @@ func run_tick(dt):
 	kid.position.x=move_toward(kid.position.x,lane*STEP,17*dt)
 	field.tick(dt,ds)
 	fill()
+	street.advance(self)
 	update_chase()
-	if mode!="run":return
-	if ramp_lane!=0 and absf(kid.position.x-ramp_lane*STEP)>1.19:ramp_lane=0
-	var support=Route.elevation(distance-ramp_at) if ramp_lane!=0 else 0.
+	var support=0.
 	if ride==Route.KITE:support=flight_height(ride_left)
 	floor_y=move_toward(floor_y,support,dt*13.)
 	kid.position.y=floor_y+sin(PI*jump/.78)*(2.62 if has_power(8) else 1.91)
 	if distance>=nextfest:
 		festival=4.5
-		nextfest+=216.
-		party=(rng.randi_range(0,2) if stage<0 else stage%3) if nextfest>321 else 0
+		nextfest+=336.
+		party=(rng.randi_range(0,2) if stage<0 else stage%3) if nextfest>508 else 0
 		if party==0:
 			event_name="Baraat!"
 			for j in 7:
@@ -719,20 +807,15 @@ func run_tick(dt):
 	if festival>0:
 		festival-=dt
 		confetti(dt)
-	var region=(int(distance/216.)%3) if stage<0 else mini(2,stage/3)
+	var region=route.zone_at(distance)
 	if region!=area:
 		area=region;zone_timer=2.2
-	for block in blocks:
-		block.position.z+=ds
-		if block.position.z>18:
-			block.position.z-=108
-			var ahead=int((distance-block.position.z)/216.)%3 if stage<0 else area
-			block.mesh=tiles[ahead*4+rng.randi_range(0,3)]
-			block.get_child(0).visible=ahead==1 or (ahead==0 and rng.randf()<.25)
+	street.place(self)
 	pose_run(dt)
 	update_objects(ds,dt)
-	field.transport(self)
-	kid.visible=ride!=Route.AUTO
+	if mode=="run":
+		field.transport(self)
+		kid.visible=ride!=Route.AUTO
 func confetti(dt):
 	if events.is_empty():
 		art.begin()
@@ -769,7 +852,7 @@ func _physics_process(dt):
 				2,4:kid.position.y=absf(sin(done*PI*2))*(1.-done)
 				_:kid.rotation.y+=PI*done*2
 			mom.rotation.y=lerp_angle(mom.rotation.y,0.,dt*7.)
-			mom.position=mom.position.move_toward(Vector3(kid.position.x-.66,0,.76),dt*9)
+			mom.position=mom.position.move_toward(Vector3(kid.position.x-.66,0,.76),dt*12)
 			animate(mom,false,0.,false)
 	ui.queue_redraw()
 func back():
@@ -841,6 +924,8 @@ func button(action):
 		"pause","resume":back()
 		"again":start(stage,true)
 		"next":start((stage+1)%10)
+		"hints":
+			put("hints",1-val("hints"));tutorial=val("hints")>0 or val("runs")<3 or stage==0;save()
 		"sound":put("muted",1-val("muted"));save()
 		"story","closet","daily","help","homebase":page=action
 		_:
@@ -859,7 +944,7 @@ func button(action):
 					say(HOUSES[id]+" ready!")
 				"c":
 					if id==3 and val("secrets")<3:
-						say("Find 3 ramp secrets!")
+						say("Find 3 shop secrets!")
 						return
 					var cost=0 if id==3 else id*100
 					if id!=0 and val(action)==0:
