@@ -1,6 +1,15 @@
-# Bhaag Beta Bhaag 0.3
+# Bhaag Beta Bhaag 0.4
 
 Double-click Bhaag Beta Bhaag.exe on Windows. No separate engine installation is required to play. The APK is a developer-signed Android test build for ARM phones. There are no purchases, online accounts, ads or network services. Keep a copy of your old save before testing if you want to roll back. Both versions use the same local profile.
+
+## Around the menus
+
+Tap Bhaag to start Endless. The counters show pocket money and your best score. The speaker changes sound and the question mark opens controls, jump hints and the power-up guide.
+
+- Story opens the route to Nani's house. Tap an unlocked stop to see its distance and objectives, then Play. Stars track finishing, finding a secret and avoiding unprotected hits.
+- Runners lets you swipe sideways or use the arrows to preview a look. Use Wear or Buy to equip it. Returning without a purchase keeps the old outfit.
+- Mohalla upgrades the street with pocket money. Daily shows goal progress, claimable coins and badges.
+- On the chase screen, small timers show active powers and the distance left on special rides. The six orange segments charge Golgappa Fury.
 
 ## First run
 
@@ -33,7 +42,9 @@ Open project.godot in Godot 4.8 standard, allow imports to complete and press F5
 
 - streets.gd handles road geometry, shop entry and the chase history. route.gd owns deterministic story encounters. game.gd handles inputs, physics, scoring, powers, profiles and chase state.
 - playfield.gd manages replacement scenes and transient effects. art.gd supplies the placeholder street and obstacle meshes. hud.gd draws screens and touch targets.
-- The Windows save is at %APPDATA%/Godot/app_userdata/Bhaag Beta Bhaag/colony.cfg. Saves are device-local. The score rules and stage lengths have changed since 0.2, so comparisons with old scores are approximate.
+- The Windows save is at %APPDATA%/Godot/app_userdata/Bhaag Beta Bhaag/colony.cfg. Saves are device-local. The profile format is shared with version 0.3.
 - For a fresh checkout run godot --headless --import then godot --headless --script res://test_runner.gd -- --demo. This writes a separate test profile. The route pilot reads the planned rows and checks physical reachability. It does not measure human reaction time or phone performance.
-- Install Godot 4.8 export templates and create ../v0.3 relative to the project directory. The Windows preset embeds its data. The Android debug preset uses JDK 17 and the Android SDK. Private keys are excluded. Different signing keys may require uninstalling the old APK, which can remove local progress.
+- Install Godot 4.8 export templates and create ../v0.4 relative to the project directory. The Windows preset embeds its data. The Android debug preset uses JDK 17 and the Android SDK. Private keys are excluded. Different signing keys may require uninstalling the old APK, which can remove local progress.
+- Run godot --script res://test_ui.gd -- --demo to check rendered UI actions with a separate test profile. This needs a display and a graphics device.
+- The illustrated cover, icon atlas and story map are original generated UI artwork in ui/. The 3D runner, vehicles, streets and wardrobe previews still use the playable prototype models.
 - Notices.txt contains engine and third-party notices. Bungee and Nunito include their SIL Open Font License files.

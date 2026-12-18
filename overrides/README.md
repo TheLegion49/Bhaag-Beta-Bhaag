@@ -1,4 +1,4 @@
-# Artist handoff | Bhaag Beta Bhaag v0.3
+# Artist handoff | Bhaag Beta Bhaag v0.4
 
 Work in a copy of the Source folder. Open project.godot in Godot 4.8 standard. Press F5 to check the fallback game. Leave the existing files in place. Drop the new models into this folder and save inherited or wrapper scenes with the exact lower-case names below. An absent override automatically uses the prototype. Restart the game after changes and re-export the builds. Dropping files next to an exported EXE will not change it.
 
@@ -65,3 +65,7 @@ Use short, non-looping spoken Ogg Vorbis clips in overrides/voice/. The captions
 - warning0.ogg through warning5.ogg correspond in order to TAUNTS in game.gd
 
 Keep the visual cue readable without a clip. The SFX setting controls these recordings too. Supply original or appropriately cleared material with attribution information where needed.
+
+## Menu artwork
+
+The cover, map and icon sheet are separate from the 3D art. Keep those files under ui/. The illustrated home screen uses the default school uniform. The wardrobe preview and chase are live 3D. The story map stops are in hud.gd in 540 by 960 design units. If the painted path changes, move the corresponding STOPS entries. The icon sheet is indexed with pixel rectangles in ui/paint.gd. Retain the current sheet dimensions and spacing for a drop-in replacement. Run test_ui.gd with --demo after a change.

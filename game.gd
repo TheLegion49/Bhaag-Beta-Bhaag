@@ -242,9 +242,10 @@ func play(id):
 func say(msg,seconds=1.5):
 	toast=msg
 	notice=seconds
-func choose():
-	for n in kids.size():kids[n].visible=n==val("suit")
-	kid=kids[val("suit")]
+func choose(preview=-1):
+	var index=val("suit") if preview<0 else preview
+	for n in kids.size():kids[n].visible=n==index
+	kid=kids[index]
 func shop_sign(block,n):
 	var node=Node3D.new()
 	block.add_child(node)
@@ -299,9 +300,10 @@ func pose_menu():
 	kid.rotation=Vector3(0,.16,0)
 	mom.position=Vector3(1.03,0,-1.58)
 	if page=="closet":
-		camera.position=Vector3(0,.90,6.26)
-		camera.rotation.x=-.25
+		camera.position=Vector3(0,1.03,5.46)
+		camera.rotation.x=-.232
 		kid.position.x=0.
+		kid.rotation.y=.42*sin(timer*.97)
 		mom.position.x=6.
 	mom.rotation=Vector3(0,-.29,0)
 	animate(kid,false,0.,false)
@@ -854,12 +856,12 @@ func _physics_process(dt):
 			mom.rotation.y=lerp_angle(mom.rotation.y,0.,dt*7.)
 			mom.position=mom.position.move_toward(Vector3(kid.position.x-.66,0,.76),dt*12)
 			animate(mom,false,0.,false)
-	ui.queue_redraw()
+	ui.tick(dt)
 func back():
 	touch=false
 	match mode:
 		"menu":
-			if page!="menu":page="menu"
+			if page!="menu":menu()
 			else:get_tree().quit()
 		"intro":mode="run"
 		"run":mode="pause"
@@ -874,15 +876,23 @@ func _notification(what):
 		touch=false
 func _input(e):
 	if e is InputEventKey and e.pressed and not e.echo:
+		if mode=="menu" and page=="closet" and e.keycode in [KEY_LEFT,KEY_RIGHT,KEY_A,KEY_D]:
+			ui.dispatch("prevskin" if e.keycode in [KEY_LEFT,KEY_A] else "nextskin")
+			return
 		if e.keycode==KEY_P and mode not in ["pause","run"]:return
 		if e.keycode in [KEY_ESCAPE,KEY_P]:
 			back();return
 		if e.keycode in [KEY_SPACE,KEY_ENTER]:
 			match mode:
-				"menu":start()
+				"menu":
+					if page=="story":start(ui.story_id)
+					elif page=="menu":start()
+					elif page=="closet" and ui.preview==val("suit"):start()
 				"intro","pause":mode="run"
 				"caught":start(stage,true)
-				"won":start((stage+1)%10)
+				"won":
+					if stage==9:ui.dispatch("storylist")
+					else:start(stage+1)
 				"run":move(2)
 			return
 		if e.keycode in [KEY_LEFT,KEY_A]:move(0)
@@ -900,15 +910,17 @@ func _input(e):
 				mode="run";return
 			if mode=="caught" and caught_time>0:
 				start(stage,true);return
-			var action=ui.hit(origin)
-			if action!="":
-				ui.taps.clear()
-				button(action);return
+			if ui.press(origin):return
 			touch=mode=="run"
-		else:touch=false
-	elif touch and (e is InputEventScreenDrag or e is InputEventMouseMotion):
-		var diff=e.position-origin
+		else:
+			touch=false
+			ui.release(e.position)
+	elif e is InputEventScreenDrag or e is InputEventMouseMotion:
 		if e is InputEventScreenDrag and e.index!=0:return
+		ui.hover=ui.hit(e.position) if e is InputEventMouseMotion else ""
+		if ui.pending!="":ui.pressed=ui.pending if ui.hit(e.position)==ui.pending else ""
+		if not touch:return
+		var diff=e.position-origin
 		if diff.length()>maxf(16.,get_viewport().get_visible_rect().size.x*.045):
 			touch=false
 			if absf(diff.x)>absf(diff.y):move(0 if diff.x<0 else 1)
