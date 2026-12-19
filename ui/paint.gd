@@ -3,16 +3,15 @@ extends Control
 const DISPLAY=preload("res://bungee.ttf")
 const FACE=preload("res://nunito.ttf")
 const ICONS=preload("res://ui/icons.png")
-const COVER=preload("res://ui/cover.png")
 const MAP=preload("res://ui/map.png")
-const INK=Color("102940")
-const OCEAN=Color("085065")
+const INK=Color("131e42")
+const OCEAN=Color("07567b")
 const PAPER=Color("fff4d5")
-const GOLD=Color("ffcd36")
+const GOLD=Color("ffcd25")
 const RED=Color("ff6142")
-const TEAL=Color("13c2af")
+const TEAL=Color("08bfa4")
 const MINT=Color("76f4c1")
-const BLUE=Color("229fee")
+const BLUE=Color("138fee")
 const ROSE=Color("f84d79")
 const DULL=Color("52778a")
 const FADE=Color("07192880")
@@ -27,6 +26,12 @@ var taps={}
 var pressed=""
 var hover=""
 var styles={}
+const Enamel=preload("res://ui/enamel.gd")
+var enamel_cache={}
+
+func relief(key,x,y):
+	draw_mesh(enamel_cache[key],null,Transform2D(0.,Vector2(x,y)))
+
 var k=1.
 var origin=Vector2.ZERO
 var pad=0.
@@ -80,19 +85,9 @@ func full(c):
 
 func scene(tex,tint=WHITE):
 	full(INK)
-	if tex==MAP:
-		map_zoom=clampf(1.+pad/480.,1.,1.32)
-		var extent=Vector2(540,960)*map_zoom
-		draw_texture_rect(tex,Rect2(Vector2(270,480)-extent*.5,extent),false,tint)
-		return
-	# Only the poster has plain sky and road at the top and bottom.
-	var ext=origin.y/k+2.
-	var w=tex.get_width()
-	var h=tex.get_height()
-	var total=size.y/k
-	draw_texture_rect_region(tex,Rect2(0,-ext,540,ext+1),Rect2(0,0,w,2),tint)
-	draw_texture_rect_region(tex,Rect2(0,959,540,maxf(1,total-958)),Rect2(0,h-2,w,2),tint)
-	draw_texture_rect(tex,Rect2(0,0,540,960),false,tint)
+	map_zoom=clampf(1.+pad/480.,1.,1.32)
+	var extent=Vector2(540,960)*map_zoom
+	draw_texture_rect(tex,Rect2(Vector2(270,480)-extent*.5,extent),false,tint)
 
 func box(x,y,w,h,c,r=14):
 	if w<=0 or h<=0:return
@@ -145,12 +140,21 @@ func button_base(action,x,y,w,h,c,rad=18):
 	var down=pressed==action and action!=""
 	var offset=5 if down else (-2 if hover==action and action!="" else 0)
 	if action!="":taps[action]=Rect2(x-3,y-4,w+6,h+12)
-	box(x-3,y+6,w+6,h+5,FADE,rad+3)
-	box(x-3,y+offset-3,w+6,h+12-offset,INK,rad+3)
-	box(x,y+3,w,h+3,c.darkened(.38),rad)
-	box(x,y+offset,w,h,c,rad)
-	box(x+3,y+offset+2,w-6,h*.5,c.lightened(.17),rad-2)
-	box(x+rad*.65,y+offset+3,w-rad*1.3,3,Color("ffffff93"),2)
+	var key=["btn",w,h,c,rad,offset]
+	if not enamel_cache.has(key):
+		var slab=Enamel.new()
+		var depth=7-offset
+		var lip=Color("ce5509") if c==GOLD else c.lerp(Color("1a124a"),.48)
+		slab.layer(-4,8-offset,w+8,h+6,rad+4,FADE)
+		slab.layer(-4,-4,w+8,h+8+depth,rad+4,INK)
+		slab.layer(0,0,w,h+depth,rad,c,lip)
+		slab.layer(0,0,w,h,rad,c.lightened(.34),c.lerp(lip,.43))
+		slab.layer(2,1,w-4,h-5,rad-2,c.lightened(.16),c)
+		slab.layer(3,1,w-6,h*.53,mini(rad-2,int(h*.265)),c.lightened(.48),c.lightened(.12))
+		slab.layer(rad*.7,2,w-rad*1.4,3,2,Color("ffffffac"))
+		slab.layer(rad*.96,5,w*.14,2,1,Color("ffffff80"))
+		enamel_cache[key]=slab.finish()
+	relief(key,x,y+offset)
 	return y+offset
 
 func btn(action,label,x,y,w,h,c=TEAL,fs=22,symbol=-1):
@@ -158,16 +162,26 @@ func btn(action,label,x,y,w,h,c=TEAL,fs=22,symbol=-1):
 	var fg=INK if c in [PAPER,GOLD,MINT] else WHITE
 	if symbol>=0:icon(symbol,x+h*.51,pos+h*.48,h*.77)
 	var margin=h*.73 if symbol>=0 else 0.
-	text_at(label,x+w*.5+margin*.5,pos+h*.5,fs,fg,0 if fg==INK else 4,false,w-margin-18)
+	var cx=x+w*.5+margin*.5
+	var cy=pos+h*.5-1
+	text_at(label,cx,cy+2,fs,Color("fff5b2") if fg==INK else INK,0 if fg==INK else 4,false,w-margin-18)
+	text_at(label,cx,cy,fs,fg,0 if fg==INK else 3,false,w-margin-18)
 
 func circle(action,x,y,r,c):
 	taps[action]=Rect2(x-r-4,y-r-4,2*r+8,2*r+10)
 	var dy=4 if pressed==action else (-2 if action==hover else 0)
-	draw_circle(Vector2(x,y+4),r+3,INK,true,-1,true)
-	draw_circle(Vector2(x,y+4),r,c.darkened(.34),true,-1,true)
-	draw_circle(Vector2(x,y+dy),r+3,INK,true,-1,true)
-	draw_circle(Vector2(x,y+dy),r,c,true,-1,true)
-	draw_arc(Vector2(x,y+dy),r-4,3.65,5.58,24,c.lightened(.55),3,true)
+	var center=Vector2(x,y+dy)
+	var key=["round",r,c,dy]
+	if not enamel_cache.has(key):
+		var slab=Enamel.new()
+		for part in [[7,r+4,FADE,FADE],[5,r+3,INK,INK],[5,r,c,c.lerp(INK,.48)],[dy,r+3,INK,INK],[dy,r,c.lightened(.35),c]]:
+			var d=part[1]
+			slab.layer(-d,part[0]-d,d*2,d*2,d,part[2],part[3])
+		enamel_cache[key]=slab.finish()
+	relief(key,x,y)
+	draw_arc(center,r-2,.24,2.87,24,c.lerp(INK,.19),4,true)
+	draw_arc(center,r-4,3.65,5.58,24,c.lightened(.72),3,true)
+	draw_circle(center+Vector2(-r*.78,-r*.27),2,WHITE,true,-1,true)
 	return y+dy
 
 func arrow(action,x,y,left=true,c=PAPER):
@@ -186,17 +200,25 @@ func sound(x,y):
 		for r in [8,14]:draw_arc(Vector2(x,p),r,-.81,.81,16,INK,3,true)
 
 func counter(id,value,x,y,w=138):
-	box(x-2,y-22,w+4,49,Color("ffedbf"),25)
-	box(x,y-20,w,45,INK,24)
-	icon(id,x+18,y,53)
+	var key=["counter",w]
+	if not enamel_cache.has(key):
+		var slab=Enamel.new()
+		slab.layer(-3,-23,w+6,54,27,INK)
+		slab.layer(-1,-22,w+2,48,24,Color("fff0b7"),Color("f4a324"))
+		slab.layer(1,-20,w-2,44,22,INK)
+		slab.layer(10,-17,w-17,18,10,Color("354776"),Color("243961"))
+		enamel_cache[key]=slab.finish()
+	relief(key,x,y)
+	icon(id,x+18,y,56)
 	text_at(value,x+w*.5+15,y+1,22,GOLD if id==4 else WHITE,0,false,w-48)
 
 func card(x,y,w,h,c=PAPER,r=24):
 	box(x-5,y+7,w+10,h+7,FADE,r+5)
 	box(x-4,y-4,w+8,h+14,INK,r+4)
-	box(x,y+4,w,h+2,c.darkened(.24),r)
+	box(x,y+4,w,h+2,c.lerp(INK,.35),r)
 	box(x,y,w,h,c,r)
-	box(x+5,y+3,w-10,6,Color("ffffff78"),3)
+	box(x+4,y+1,w-8,mini(r,14),c.lightened(.32),mini(7,r))
+	box(x+r,y+2,w-r*2,3,Color("ffffff99"),2)
 
 func bar(x,y,w,h,t,c):
 	box(x-2,y-2,w+4,h+4,INK,int(h/2)+2)

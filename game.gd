@@ -30,6 +30,11 @@ var kid
 var camera=Camera3D.new()
 var sun=DirectionalLight3D.new()
 var ui
+var bazaar=preload("res://ui/bazaar.gd").new()
+var garage=preload("res://ui/garage.gd").new()
+var twirl=0.
+var turned=false
+var roll_time=0.
 var events=[]
 var spare_coins=[]
 
@@ -207,6 +212,9 @@ func _ready():
 			spare_coins.append(coin)
 	add_child(street)
 	street.setup(self)
+	garage.setup(self)
+	add_child(bazaar)
+	bazaar.setup(self)
 	ui=Hud.new()
 	ui.game=self
 	var layer=CanvasLayer.new()
@@ -221,9 +229,12 @@ func apply_kit(actor,index):
 	for part in actor.get_children():
 		if parts.has(part.name):part.mesh=parts[part.name]
 
-# The cover and map are opaque. Keep the live 3D view for the wardrobe.
+# Opaque journal and map screens bypass the 3D stage. The two sets never overlap.
 func sync_world():
-	var covered=mode=="menu" and page!="closet"
+	var lobby=mode=="menu" and page in ["menu","closet","garage"]
+	var covered=mode=="menu" and not lobby
+	bazaar.visible=lobby
+	for block in blocks:block.visible=mode!="menu"
 	camera.cull_mask=0 if covered else 0xfffff
 	sun.visible=not covered
 
@@ -329,6 +340,10 @@ func reset_blocks():
 		blocks[n].position.z=12.-n*12
 		blocks[n].get_child(0).visible=area==1 or (area==0 and n%3==0)
 func clear():
+	if garage.showing:garage.apply_saved(self)
+	twirl=0.
+	roll_time=0.
+	turned=false
 	street.reset()
 	field.reset()
 	field.update_home(self)
@@ -346,22 +361,40 @@ func menu():
 	pose_menu()
 	sync_world()
 func pose_menu():
-	camera.rotation.y=0.
-	camera.position=Vector3(0,1.68,4.46)
-	camera.rotation.x=-.059
-	camera.fov=maxf(64,rad_to_deg(2*atan(.349/get_viewport().get_visible_rect().size.aspect())))
-	kid.position=Vector3(-.41,0,0)
-	kid.rotation=Vector3(0,.16,0)
-	mom.position=Vector3(1.03,0,-1.58)
-	if page=="closet":
-		camera.position=Vector3(0,1.03,5.46)
-		camera.rotation.x=-.232
-		kid.position.x=0.
-		kid.rotation.y=.42*sin(timer*.97)
-		mom.position.x=6.
-	mom.rotation=Vector3(0,-.29,0)
+	if page not in ["menu","closet","garage"]:return
+	var lobby=page=="menu"
+	var gallery=page=="garage"
+	var aspect=get_viewport().get_visible_rect().size.aspect()
+	var ratio=maxf(1.,.5625/maxf(.1,aspect))
+	var drift=.105*sin(timer*.63)
+	var distance_z=(4.65 if lobby else 5.35)*lerpf(1.,ratio,.67)
+	var height=1.55 if lobby else 1.65
+	var look_y=1.22 if lobby else -.06
+	camera.position=Vector3(drift,height,distance_z)
+	camera.fov=60.
+	camera.look_at(Vector3(0,look_y,0),Vector3.UP)
+	bazaar.tick(timer,page)
+	mom.visible=lobby
+	kid.visible=not gallery
+	var angle=PI*(1. if turned else 0.)+TAU*smoothstep(0.,1.,twirl)
+	if not lobby:angle+=ui.turn_direction*.74*pow(ui.swatch_time/.28,2)+ui.inspect_angle
+	if gallery:
+		garage.pose(self,angle)
+		return
+	var bounce=sin(PI*twirl)
 	animate(kid,false,0.,false)
-	animate(mom,false,0.,false)
+	kid.position.x=-.19 if lobby else 0.
+	kid.position.z=0.
+	kid.position.y+=bounce*(.12 if lobby else .055)
+	kid.rotation=Vector3(0.,angle+(.18 if lobby else .06)+.18*sin(timer*1.31),-.03*sin(timer*1.83))
+	if lobby:
+		mom.position=Vector3(1.01,0,-.99)
+		mom.rotation=Vector3(.04,-.52+.08*sin(timer*1.36),.045*sin(timer*1.71))
+		animate(mom,false,0.,false)
+		mom.position.y-=.24
+		var hand=mom.get_meta("parts").get("ArmL")
+		if hand:hand.rotation.x+=.4+.31*sin(timer*2.2)+.76*sin(roll_time*PI)
+
 func start(id=-1,skip=false):
 	refresh_day()
 	clear()
@@ -748,6 +781,7 @@ func update_chase():
 func finish(win):
 	if finished:return
 	finished=true
+	var old_awards=ui.badge_bits()
 	cancel_input()
 	refresh_day()
 	put("jumps",val("jumps")+cleared_jumps)
@@ -772,10 +806,17 @@ func finish(win):
 	put("metres",val("metres")+int(distance))
 	put("cash",val("cash")+coins)
 	put("runs",val("runs")+1)
+	put("lifetime_m",val("lifetime_m")+int(distance))
+	put("lifetime_coins",val("lifetime_coins")+coins)
+	put("max_combo",maxi(val("max_combo"),peak))
+	put("perfect_trails",val("perfect_trails")+total_trails)
+	put("total_smashes",val("total_smashes")+smashes)
+	put("shops_taken",val("shops_taken")+street.taken)
 	record=score>val("best") and stage==-1
 	if record:put("best",score)
 	if win and val("story")<=stage:put("story",stage+1)
 	put("bank",val("bank")+coins+(25 if win else 0))
+	ui.recent_badges=ui.badge_bits() & ~old_awards
 	save()
 func animate(actor,running,amount,duck):
 	var parts=actor.get_meta("parts")
@@ -927,7 +968,9 @@ func _physics_process(dt):
 	if daily_check<=0 and mode=="menu":refresh_day()
 	match mode:
 		"menu":
-			if page=="closet":pose_menu()
+			twirl=maxf(0.,twirl-dt*1.46)
+			roll_time=maxf(0.,roll_time-dt)
+			pose_menu()
 		"intro":
 			intro-=dt
 			if intro<=0:mode="run"
@@ -978,7 +1021,7 @@ func _notification(what):
 func _input(e):
 	if e is InputEventKey and e.pressed and not e.echo:
 		cancel_input()
-		if mode=="menu" and page=="closet" and e.keycode in [KEY_LEFT,KEY_RIGHT,KEY_A,KEY_D]:
+		if mode=="menu" and page in ["closet","garage"] and e.keycode in [KEY_LEFT,KEY_RIGHT,KEY_A,KEY_D]:
 			ui.dispatch("prevskin" if e.keycode in [KEY_LEFT,KEY_A] else "nextskin")
 			return
 		if e.keycode==KEY_P and mode not in ["pause","run"]:return
@@ -990,6 +1033,7 @@ func _input(e):
 					if page=="story":button("l"+str(ui.story_id))
 					elif page=="menu":start()
 					elif page=="closet" and ui.preview==val("suit"):start()
+					elif page=="garage" and (garage.custom(self) or garage.equipped(self,garage.ride)==garage.paint):start()
 				"intro","pause":mode="run"
 				"caught":start(stage,true)
 				"won":
@@ -1026,6 +1070,7 @@ func _input(e):
 		ui.hover=ui.hit(e.position) if e is InputEventMouseMotion else ""
 		if ui.pending!="":ui.pressed=ui.pending if ui.hit(e.position)==ui.pending else ""
 		if touch:swipe(e.position)
+		elif mode=="menu":ui.inspect_drag(e.position)
 
 func swipe(point):
 	var diff=point-origin
@@ -1053,7 +1098,14 @@ func button(action):
 				for player in voices:player.stop()
 				field.voice.stop()
 			save()
-		"story","closet","daily","help","homebase":page=action
+		"story","closet","daily","help","homebase","garage","trophies":
+			page=action
+			notice=0.
+			turned=false
+			twirl=0.
+			if page=="garage":garage.select(self,0)
+			sync_world()
+			pose_menu()
 		_:
 			if action.length()!=2 or not action.substr(1).is_valid_int():return
 			var id=int(action.substr(1))
@@ -1066,8 +1118,10 @@ func button(action):
 					if val(key)>0:return
 					if val("bank")<COSTS[id]:
 						say("Collect more coins!");return
+					var old_awards=ui.badge_bits()
 					put("bank",val("bank")-COSTS[id])
 					put(key,1)
+					ui.recent_badges|=ui.badge_bits() & ~old_awards
 					field.update_home(self)
 					save()
 					say(HOUSES[id]+" ready!")
