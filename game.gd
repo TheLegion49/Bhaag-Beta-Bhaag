@@ -275,35 +275,24 @@ func audio_setup():
 		var player=AudioStreamPlayer.new()
 		add_child(player)
 		voices.append(player)
-	for name in ["pocket","jump","bump","swish","click","horn"]:
-		var wav=AudioStreamWAV.new()
-		wav.format=AudioStreamWAV.FORMAT_16_BITS
-		wav.mix_rate=22050
-		var bytes=PackedByteArray()
-		var length={"pocket":.105,"jump":.23,"bump":.31,"swish":.18,"click":.06,"horn":.38}[name]
-		bytes.resize(int(length*22050)*2)
-		var noise=0.
-		for j in int(length*22050):
-			var t=j/22050.
-			noise=lerpf(noise,randf_range(-1,1),.34)
-			var v=noise
-			match name:
-				"pocket":v=(sin(10140*t)+.43*sin(16788*t)+noise)*.21*exp(-34*t)
-				"bump":v=(sin(630*t-473*t*t)+noise)*exp(-16*t)*.8
-				"jump":v=noise*sin(t/length*PI)*.72
-				"horn":
-					var phase_horn=2467.*t+sin(43.*t)*.17
-					var amp=clampf(minf(t,.31-t)*34.,0.,1.)
-					v=(sin(phase_horn)+.56*sin(phase_horn*2.)+noise*.21)*amp*.25
-				"click":v=(sin(t*2120)+noise)*exp(-77*t)*.42
-			bytes.encode_s16(j*2,int(clampf(v,-1,1)*(1-t/length)*16400))
-		wav.data=bytes
-		sounds[name]=wav
+	for id in ["pocket","jump","bump","swish","click","horn","lane","land","shield","power","fury","auto","kite","smash","splash","secret","caught","win"]:
+		sounds[id]=load("res://sfx/"+id+".wav")
+
+var last_coin_ms=-100
 func play(id):
 	if val("muted") or autoplay:return
-	voice=(voice+1)%voices.size()
-	voices[voice].stream=sounds[id]
-	voices[voice].play()
+	if id=="pocket":
+		var now=Time.get_ticks_msec()
+		if now-last_coin_ms<42:return
+		last_coin_ms=now
+	# Reserve one channel for traffic warnings.
+	var player=voices[0]
+	if id!="horn":
+		voice=voice%(voices.size()-1)+1
+		player=voices[voice]
+	player.stream=sounds[id]
+	player.play()
+
 func say(msg,seconds=1.5):
 	toast=msg
 	notice=seconds
@@ -489,7 +478,9 @@ func recycle(item):
 func move(dir,buffered=false):
 	if mode!="run":return
 	if dir<2:
+		var previous=lane
 		lane=clampi(lane+(-1 if dir==0 else 1),-1,1)
+		if lane!=previous:play("lane")
 	elif ride==0:
 		pending_move=-1
 		# Allow a slightly early reaction to a signposted obstacle.
@@ -575,17 +566,18 @@ func pickup(id):
 			spices=0
 			quip("spice","Golgappa fury!",true)
 		else:say(POWERS[id-6]+"!",1.05)
-	play("click")
+	play({Route.AUTO:"auto",Route.KITE:"kite",Route.SECRET:"secret",9:"fury"}.get(id,"power"))
 func flight_height(left):
 	return clampf(minf(48.-left,left)/7.,0.,1.)*3.65
 func crash(id=0):
 	if immunity>0. or protected():return
-	play("bump")
 	if has_power(7):
+		play("shield")
 		powers.erase(7)
 		immunity=1.
 		reward("Tiffin saved you!")
 		return
+	play("bump")
 	impacts+=1
 	chain=0
 	bailout=0
@@ -695,14 +687,14 @@ func update_objects(ds,dt):
 		if id==Route.SPLASH:
 			if kid.position.y<.3:
 				field.burst(kid.position+Vector3.UP*.23,true)
-				play("swish")
+				play("splash")
 			continue
 		if ride==Route.AUTO or has_power(9):
 			if not is_vehicle and id not in [14,16,18,34,37]:
 				smashes+=1
 				field.burst(o.position+Vector3.UP)
 				reward("Smash!  +"+str(award(45)))
-				play("bump")
+				play("smash")
 				recycle(item);objects.remove_at(i)
 			elif is_vehicle:
 				o.visible=false
@@ -760,6 +752,7 @@ func finish(win):
 	refresh_day()
 	put("jumps",val("jumps")+cleared_jumps)
 	mode="won" if win else "caught"
+	play("win" if win else "caught")
 	caught_time=.76
 	kid.visible=true
 	field.reset()
@@ -854,6 +847,7 @@ func run_tick(dt):
 	danger=maxf(0,danger-dt)
 	immunity=maxf(0,immunity-dt)
 	zone_timer=maxf(0,zone_timer-dt)
+	if jump>0 and jump<=dt:play("land")
 	jump=maxf(0,jump-dt)
 	slide=maxf(0,slide-dt)
 	air_buffer=maxf(0,air_buffer-dt)
